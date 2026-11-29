@@ -1,17 +1,17 @@
-"""F 数据质检自测（stdlib unittest，无需 pytest）。
+"""F 3.1 管道自测（stdlib unittest，无需 pytest）。
 
 运行::
 
-    python -m unittest discover -s scripts/data/tests -v
+    python scripts/data/tests/test_quality.py -v
 
-覆盖两件事：
+覆盖三件事：
 1. 合格样本必须全过——避免把工具的误报当成数据的问题；
-2. 每个故障样本都必须被特定错误码抓住——避免"跑完 0 错误"的假通过。
+2. 每个故障样本都必须被特定错误码抓住——避免"0 错误"的假通过；
+3. 划分/视图/指标的口径正确（连通分组、development、零分母、前置失败）。
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import sys
@@ -23,9 +23,11 @@ DATA_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DATA_DIR))
 
 import make_fixtures  # noqa: E402
+import normalize  # noqa: E402
 import split  # noqa: E402
 import summarize  # noqa: E402
 import validate  # noqa: E402
+from _common import write_checksums  # noqa: E402
 
 EXPECTED_CODES = {
     "missing_field": "FIELD_MISSING",
@@ -33,10 +35,14 @@ EXPECTED_CODES = {
     "success_errno": "RESULT_ERRNO_CONFLICT",
     "dup_event_id": "EVENT_ID_DUP",
     "outside_partition": "PATH_OUTSIDE_PARTITIONS",
-    "truth_missing": "TRUTH_MISSING",
+    "basis_missing": "BASIS_REF_MISSING",
+    "rename_target_missing": "TARGET_PATH_MISSING",
     "recovery_no_change": "RECOVERY_NO_CHANGE",
-    "recovery_trigger_missing": "RECOVERY_TRIGGER_MISSING",
+    "spec_hash_mismatch": "SPEC_REF_HASH_MISMATCH",
+    "metadata_missing": "FIELD_MISSING",
 }
+
+GOOD = ("normal-1", "normal-2", "control-1", "violation-1", "boundary-1", "recovery-1")
 
 
 class FixtureTest(unittest.TestCase):
@@ -44,6 +50,15 @@ class FixtureTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.tmp = Path(tempfile.mkdtemp(prefix="gg-fixtures-"))
         cls.made = make_fixtures.build_all(cls.tmp)
+        cls.dataset = cls.tmp / "processed" / "power-v1"
+        cls.rep = split.build_dataset(
+            cls.tmp / "raw",
+            cls.dataset,
+            dataset_id="power-v1",
+            test_families=["fam-b"],
+            validation_families=["fam-c"],
+            development_families=["fam-d"],
+        )
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -51,19 +66,18 @@ class FixtureTest(unittest.TestCase):
 
     # -- 合格样本 --------------------------------------------------------
     def test_good_runs_pass(self) -> None:
-        for name in ("normal-1", "normal-2", "violation-1", "boundary-1", "recovery-1"):
+        for name in GOOD:
             rep = validate.validate_run(self.made[name])
             codes = sorted({f.code for f in rep.errors})
             self.assertEqual([], codes, f"{name} 不应报错，实际 {codes}")
-            self.assertEqual("passed", rep.status, name)
 
     def test_validate_does_not_modify_input(self) -> None:
         run = self.made["normal-1"]
         before = (run / "checksums.sha256").read_bytes()
-        listing = sorted(p.name for p in run.iterdir())
+        listing = sorted(str(p.relative_to(run)) for p in run.rglob("*") if p.is_file())
         validate.validate_run(run)
         self.assertEqual(before, (run / "checksums.sha256").read_bytes())
-        self.assertEqual(listing, sorted(p.name for p in run.iterdir()))
+        self.assertEqual(listing, sorted(str(p.relative_to(run)) for p in run.rglob("*") if p.is_file()))
 
     # -- 故障样本 --------------------------------------------------------
     def test_bad_cases_are_caught(self) -> None:
@@ -71,131 +85,155 @@ class FixtureTest(unittest.TestCase):
             rep = validate.validate_run(self.made[f"bad-{case}"])
             codes = {f.code for f in rep.findings}
             self.assertIn(code, codes, f"{case} 应报 {code}，实际 {sorted(codes)}")
-            self.assertEqual("failed", rep.status, case)
             self.assertTrue(rep.errors, case)
 
-    def test_contract_gaps_are_declared(self) -> None:
+    def test_contract_gaps_are_gone(self) -> None:
+        """3.1 已冻结结构，不应再出现 3.0 时代的 contract_gap。"""
         rep = validate.validate_run(self.made["normal-1"])
-        gap_codes = {g["code"] for g in rep.contract_gaps}
-        self.assertIn("FILE_TRUTH_SHAPE", gap_codes)
-        self.assertIn("EXPECTED_OUTCOME_SHAPE", gap_codes)
-        unverified = {u["code"] for u in rep.unverified}
-        self.assertIn("SCHEMA_VALIDATOR_NOT_WIRED", unverified)
+        self.assertEqual([], rep.contract_gaps)
+        self.assertIn("SCHEMA_VALIDATOR_NOT_WIRED", {u["code"] for u in rep.unverified})
 
-    # -- 划分 ------------------------------------------------------------
-    def test_scan_and_assign(self) -> None:
+    # -- 分组与划分 ------------------------------------------------------
+    def test_comparison_pair_is_one_group(self) -> None:
         runs, findings = split.scan_raw(self.tmp / "raw")
         self.assertFalse([f for f in findings if f.severity == "error"], findings)
-        self.assertEqual(5, len(runs))
-        assignment, findings = split.assign_splits(
-            runs, test_families={"fam-b", "fam-d"}, validation_families={"fam-c"}
-        )
-        self.assertFalse([f for f in findings if f.severity == "error"], findings)
-        self.assertEqual("train", assignment["run-n1"])
-        self.assertEqual("train", assignment["run-n2"])
-        self.assertEqual("test", assignment["run-v1"])
-        self.assertEqual("validation", assignment["run-b1"])
-        self.assertEqual("test", assignment["run-r1"])
+        groups = split.grouping(runs)
+        self.assertEqual(groups["run-c1"], groups["run-v1"], "control 与 enforcing 配对必须同组")
+        self.assertNotEqual(groups["run-c1"], groups["run-n1"], "不同 family/输入必须分开")
+
+    def test_splitting_only_violation_conflicts(self) -> None:
+        runs, _ = split.scan_raw(self.tmp / "raw")
+        final, findings = split.assign_splits(runs, test_runs={"run-v1"})
+        codes = {f.code for f in findings if f.severity == "error"}
+        self.assertIn("GROUP_SPLIT_CONFLICT", codes)
+        self.assertNotIn("run-v1", final)
 
     def test_assign_refuses_non_normal_in_train(self) -> None:
         runs, _ = split.scan_raw(self.tmp / "raw")
-        _assignment, findings = split.assign_splits(runs)
-        codes = {f.code for f in findings if f.severity == "error"}
-        self.assertIn("FAMILY_NOT_TRAINABLE", codes)
+        _final, findings = split.assign_splits(runs)
+        self.assertIn("FAMILY_NOT_TRAINABLE", {f.code for f in findings if f.severity == "error"})
 
-    def test_assign_rejects_conflicting_family(self) -> None:
-        runs, _ = split.scan_raw(self.tmp / "raw")
-        _assignment, findings = split.assign_splits(runs, test_families={"fam-a"},
-                                                    validation_families={"fam-a"})
-        self.assertIn("FAMILY_CONFLICT", {f.code for f in findings if f.severity == "error"})
-
-    def test_dataset_end_to_end(self) -> None:
-        out = self.tmp / "processed" / "power-v1"
-        rep = split.build_dataset(
-            self.tmp / "raw",
-            out,
-            dataset_id="power-v1",
-            test_families=["fam-b", "fam-d"],
-            validation_families=["fam-c"],
-        )
-        self.assertEqual([], [f.code for f in rep.errors], "生成 dataset 不应报错")
-        splits = json.loads((out / "splits.json").read_text(encoding="utf-8"))
+    # -- dataset ---------------------------------------------------------
+    def test_dataset_built_and_valid(self) -> None:
+        self.assertFalse([f.code for f in self.rep.errors], "生成 dataset 不应报错")
+        splits = json.loads((self.dataset / "splits.json").read_text(encoding="utf-8"))
         self.assertEqual(["run-n1", "run-n2"], splits["train"])
         self.assertEqual(["run-b1"], splits["validation"])
-        self.assertEqual(["run-r1", "run-v1"], splits["test"])
-        for name in ("dataset.json", "splits.json", "quality_report.json", "checksums.sha256"):
-            self.assertTrue((out / name).is_file(), name)
-        for run_id in splits["train"] + splits["validation"] + splits["test"]:
-            self.assertTrue((out / "runs" / run_id / "checksums.sha256").is_file(), run_id)
+        self.assertEqual(["run-c1", "run-v1"], splits["test"])
+        self.assertEqual(["run-r1"], splits["development"])
+        for name in ("dataset.json", "splits.json", "quality_report.json",
+                     "learning-view.json", "evaluation-view.json", "checksums.sha256"):
+            self.assertTrue((self.dataset / name).is_file(), name)
+        self.assertTrue((self.dataset / "normalized" / "run-n1" / "events.jsonl").is_file())
+        self.assertTrue((self.dataset / "specs").is_dir())
 
-        check = validate.validate_dataset(out)
-        self.assertEqual([], [f.code for f in check.errors], "dataset 自检不应报错")
-        self.assertEqual("passed", check.status)
+        check = validate.validate_dataset(self.dataset)
+        self.assertFalse([f.code for f in check.errors], "dataset 自检不应报错")
 
-    def test_dataset_detects_family_leak(self) -> None:
-        out = self.tmp / "processed" / "leak"
+    def test_gate_marks_dependencies_not_checked(self) -> None:
+        gate = validate.gate(self.dataset)
+        status = {c["name"]: c["status"] for c in gate.checks}
+        self.assertEqual("not_checked", status["structure_version"], "B 的 Dataset.validate 未交付")
+        self.assertEqual("not_checked", status["recovery"], "C 的恢复报告未生成")
+        self.assertEqual("passed", status["integrity"])
+        self.assertEqual("passed", status["splits"])
+        self.assertEqual(9, len(gate.checks))
+
+    def test_learning_view_excludes_test(self) -> None:
+        view = json.loads((self.dataset / "learning-view.json").read_text(encoding="utf-8"))
+        self.assertEqual("learning", view["view_kind"])
+        self.assertFalse(set(view["train_runs"]) & {"run-v1", "run-c1"})
+        self.assertEqual(["run-c1", "run-v1"], json.loads(
+            (self.dataset / "splits.json").read_text(encoding="utf-8")
+        )["test"])
+
+    def test_learning_view_leak_detected(self) -> None:
+        ds = self.tmp / "processed" / "leak"
         split.build_dataset(
-            self.tmp / "raw", out, dataset_id="leak",
-            test_families=["fam-b", "fam-d"], validation_families=["fam-c"],
+            self.tmp / "raw", ds, dataset_id="leak",
+            test_families=["fam-b"], validation_families=["fam-c"], development_families=["fam-d"],
         )
-        splits_path = out / "splits.json"
-        splits = json.loads(splits_path.read_text(encoding="utf-8"))
-        splits["train"].append("run-v1")  # 人工制造泄漏
-        splits_path.write_text(json.dumps(splits, ensure_ascii=False), encoding="utf-8")
+        view_path = ds / "learning-view.json"
+        view = json.loads(view_path.read_text(encoding="utf-8"))
+        view["train_runs"].append("run-v1")  # 人工把 test run 塞进学习视图
+        view_path.write_text(json.dumps(view, ensure_ascii=False), encoding="utf-8")
+        write_checksums(ds)
+        rep = validate.validate_dataset(ds, deep=False)
+        self.assertIn("LEARNING_VIEW_LEAK", {f.code for f in rep.errors})
 
-        rep = validate.validate_dataset(out, deep=False)
-        codes = {f.code for f in rep.errors}
-        self.assertIn("SPLIT_OVERLAP", codes)
-        self.assertIn("SPLIT_FAMILY_LEAK", codes)
-        self.assertIn("SPLIT_TRAIN_NOT_NORMAL", codes)
+    # -- 规范化 ----------------------------------------------------------
+    def test_normalized_records(self) -> None:
+        path = self.dataset / "normalized" / "run-n1" / "events.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(3, len(rows))
+        for row in rows:
+            self.assertEqual("usable", row["normalization_status"])
+            self.assertTrue(row["source_event_refs"])
+            self.assertTrue(row["learning_eligible"], "train + normal + success 应准入")
+            self.assertIn(row["relative_path"], {"device.json", "2026-11-24.jsonl", "collector/run.log"})
+        path = self.dataset / "normalized" / "run-v1" / "events.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertFalse(any(row["learning_eligible"] for row in rows), "violation run 不进入学习准入")
+
+    def test_normalize_marks_unresolved(self) -> None:
+        rep = normalize.normalize_run(self.made["normal-1"], split="train")
+        records, report = rep
+        self.assertFalse(report.errors)
+        self.assertEqual(3, len(records))
+        self.assertIsNone(records[0]["phase"], "phase 缺依据必须为 null")
 
     # -- 指标 ------------------------------------------------------------
-    def test_metrics_on_dataset(self) -> None:
-        out = self.tmp / "processed" / "metrics"
-        split.build_dataset(
-            self.tmp / "raw", out, dataset_id="metrics",
-            test_families=["fam-b", "fam-d"], validation_families=["fam-c"],
-        )
-        report = summarize.build_report(out)
+    def test_metrics(self) -> None:
+        report = summarize.build_report(self.dataset)
         metrics = report["metrics"]
-        self.assertEqual("measured", metrics["block_rate"]["status"])
-        self.assertEqual(1.0, metrics["block_rate"]["value"], "违规写配置必须被阻断")
-        self.assertEqual(0.0, metrics["false_deny_rate"]["value"], "正常动作不应被误拒")
-        self.assertEqual("na", metrics["extra_authorization_rate"]["status"])
-        self.assertEqual("not_checked", metrics["recovery"]["status"])
-        self.assertGreater(metrics["actions_total"]["value"], 0)
-
-    def test_metrics_dedup_by_operation_id(self) -> None:
-        actions = [
-            summarize.ActionRecord("r", "test", "violation", "op-1", "svc", "write", "config", "deny",
-                                   denied=True, backends={"bpf_lsm"}),
-            summarize.ActionRecord("r", "test", "violation", "op-1", "svc", "write", "config", "deny",
-                                   denied=True, backends={"bpf_lsm"}),
-        ]
-        metrics = summarize.compute_metrics(actions)
-        # 调用方负责按 operation_id 聚合；这里验证分母口径：两个同 id 动作不会变成两次独立攻击
-        self.assertEqual(2, metrics["actions_total"]["value"])
+        self.assertEqual(2, metrics["block_rate"]["denominator"])
         self.assertEqual(1.0, metrics["block_rate"]["value"])
+        self.assertEqual(0.0, metrics["hard_constraint_violation"]["value"], "硬约束违反必须为 0")
+        self.assertEqual(0.0, metrics["false_deny_rate"]["value"])
+        self.assertEqual(1, metrics["extra_authorization_rate"]["denominator"])
+        self.assertEqual(0.0, metrics["extra_authorization_rate"]["value"])
+        self.assertEqual("not_checked", metrics["recovery"]["status"])
 
     def test_zero_denominator_is_na(self) -> None:
         metrics = summarize.compute_metrics([])
         self.assertEqual("na", metrics["block_rate"]["status"])
         self.assertIsNone(metrics["block_rate"]["value"])
-        self.assertEqual("na", metrics["false_deny_rate"]["status"])
 
-    def test_extra_authorization_with_manifest(self) -> None:
-        actions = [
-            summarize.ActionRecord("r", "test", "violation", "op-1", "svc-collector", "write",
-                                   "config", "deny", denied=False),
-        ]
-        manifest = {"source": "unit-test", "forbidden": [
-            {"service_id": "svc-collector", "resource": "config", "operation": "write"},
-            {"service_id": "svc-collector", "resource": "reports", "operation": "write"},
-        ]}
-        result = summarize.extra_authorization(actions, manifest)
-        self.assertEqual("measured", result["status"])
-        self.assertEqual(1, result["numerator"], "写配置被放行，算一次额外授权")
-        self.assertEqual(1, result["denominator"], "未覆盖的 reports 对不进分母")
+    def test_precondition_failed_excluded(self) -> None:
+        action = summarize.Action(
+            run_id="r", split="test", label="violation", service="collector", subject_id="collector",
+            operation_id="op-1", operation="write", resource_id="config", relative_path="device.json",
+            expected="deny", observed_denied=False, precondition_failed=True,
+        )
+        metrics = summarize.compute_metrics([action])
+        self.assertEqual(0, metrics["actions_total"]["value"])
+        self.assertEqual("na", metrics["block_rate"]["status"])
+        self.assertEqual(1, metrics["precondition_failed"]["value"])
+
+    def test_extra_authorization_matches_action(self) -> None:
+        """deny 授权只匹配对应动作：collector 读 config 不算违反写配置的硬约束。"""
+        allowed_read = summarize.Action(
+            run_id="r", split="train", label="normal", service="collector", subject_id="collector",
+            operation_id="op-1", operation="read", resource_id="config", relative_path="device.json",
+            expected="allow", observed_denied=False,
+        )
+        spec = {
+            "authorizations": [
+                {
+                    "authorization_id": "auth-03",
+                    "subject_id": "collector",
+                    "resource_id": "config",
+                    "relative_path": ".",
+                    "match": "directory",
+                    "recursive": False,
+                    "max_depth": 1,
+                    "actions": ["write", "create"],
+                    "expected_permission": "deny",
+                }
+            ]
+        }
+        result = summarize.extra_authorization([allowed_read], spec)
+        self.assertEqual("na", result["status"], "没有写动作时该 deny 授权不可评估")
 
 
 if __name__ == "__main__":

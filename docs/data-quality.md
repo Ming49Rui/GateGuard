@@ -1,137 +1,148 @@
-# 数据质检与划分（任务 F）
+# 数据质检、规范化与划分（任务 F）
 
-契约基线：`GateGuard_Agent提示词/08_接口与数据契约.md` 版本 3.0。
-状态：**初版，只在自造 fixture 上验证过**；真实 run 包与 B 的 schema 实现尚未接入。
+契约基线：`GateGuard_Agent提示词/08_接口与数据契约.md` **版本 3.1**；
+业务依据见 11，数据交接见 12。
+状态：**只在 F 自造 fixture 上验证过**；真实 run 包、B 的 `Dataset.validate`、
+C 的 `recovery_report.json` 均未接入（报告里明确标 `not_checked`）。
 
 ## 1 范围与所有权
 
 | 项 | 内容 |
 |---|---|
-| F 写 | `scripts/data/*`、`data/processed/`、`data/splits/`、`docs/` 下四份文档 |
-| F 不写 | `src/gateguard/**`、`bpf/`、`examples/**`、`data/raw/**`、其它角色的文档 |
-| 输入 | `data/raw/<label>/<run_id>/` 只读；绝不原地修改、绝不覆盖 |
-| 输出 | `data/processed/<dataset_id>/`、`data/splits/`（由本工具生成）、JSON 报告 |
-| 不做 | 不选训练方法、不改算法、不替组长下结论；发现数据问题退回 D/E 补采 |
+| F 写 | `scripts/data/{validate,normalize,split,summarize}.py`、`data/processed/`、`data/splits/`、`docs/` 四份文档 |
+| F 不写 | `src/gateguard/**`、`bpf/`、`examples/**`、`data/raw/**`、其它角色文档 |
+| 输入 | `data/raw/<label>/<run_id>/` 只读；封包后不原地修改，修订用新 run 并记原因 |
+| 输出 | dataset / splits / quality_report / 两个视图 / normalized / specs / checksums |
+| 不做 | 不选算法、不改真值、不替组长下结论；数据不合格退回 D/E 补采 |
 
-三个工具都只在 F 的路径内落盘；`split.py --force` 重建前会检查目标路径深度，拒绝删除盘符根等过浅路径。
+## 2 四件工具
 
-## 2 三态结果
-
-判定一律三态，不允许把"没查"说成"通过"：
-
-- `passed`：检查执行且未发现 error；
-- `failed`：发现 error，退出码 2；
-- `not_checked`：当前无法判定（例如 B 的 schema 校验未接入、恢复报告未生成），在报告 `unverified` 里单列原因与负责角色。
-
-`contract_gaps` 记录"08 未冻结、F 只能先假设"的结构，属于给 B 的提案，不算数据错误。
-
-## 3 run 包检查（`validate.py --run`）
-
-| 代码 | 级别 | 含义 |
+| 工具 | 作用 | 契约位置 |
 |---|---|---|
-| `FILE_MISSING` | error | 七个载荷文件或 `checksums.sha256` 缺失 |
-| `CHECKSUM_MISMATCH` / `CHECKSUM_NOT_COVERED` / `CHECKSUM_LINE_INVALID` | error | 内容与校验和不符、载荷未覆盖、行格式非法 |
-| `CHECKSUM_SELF_LISTED` | warning | 校验和包含自身（契约要求不包含） |
-| `FIELD_MISSING` / `FIELD_NULL_REQUIRED` | error | Event 缺键；必填字段为 null |
-| `SCHEMA_VERSION_UNSUPPORTED` | error | 非 3.0 |
-| `EVENT_ID_DUP` | error | 同 run 内 event_id 重复 |
-| `TS_INVALID` / `MONOTONIC_INVALID` | error | ts 非 UTC `…Z`；monotonic_ns 非法 |
-| `CLOCK_ID_MIXED` | warning | 混用 clock_id，monotonic_ns 不可跨 clock 比较 |
-| `ENUM_INVALID` | error | operation/result/verdict/label/evidence_kind 越出枚举 |
-| `RESULT_ERRNO_CONFLICT` | error | `success` 带非零 errno（LSM allow ≠ syscall 成功） |
-| `FAILED_WITHOUT_ERRNO` | warning | `failed` 没有可核对 errno |
-| `EVIDENCE_NOT_REAL` | warning | 主机访问证据标成 fixture/simulated_input |
-| `PATH_OUTSIDE_PARTITIONS` | error | 路径不在 `live/{config,telemetry,reports,logs}` 之内 |
-| `RUN_ID_DIR_MISMATCH` / `RUN_ID_MIXED` | error | 事件 run_id 与目录名不一致 / 同 run 多个 run_id |
-| `SERVICE_ID_MISMATCH` | error | manifest 与事件的 service_id 不一致 |
-| `OPERATION_ID_DUP` / `OPERATIONS_EMPTY` | error | 场景操作 id 重复 / 未声明操作 |
-| `TRUTH_MISSING` | error（violation/boundary/recovery） | 没有预设真值，不能拿 verdict 回填 |
-| `EXPECTED_UNKNOWN_OPERATION` / `EXPECTED_DUP` | warning / error | 真值引用了不存在的操作 / 同一操作多条真值 |
-| `OPERATION_WITHOUT_EVENT` | warning | 声明的操作没有任何事件证明被执行 |
-| `RECOVERY_TRIGGER_MISSING` | error | recovery 场景没有声明触发方式 |
-| `RECOVERY_NO_CHANGE` | error | 恢复前后文件真值完全一致——不能当恢复证据 |
-| `RECOVERY_HASH_MISSING` | not_checked | 没有 content_sha256，内容恢复无法核对 |
-| `OUTCOME_DUP` / `OUTCOME_EMPTY` | error | 结果重复统计 / 违规场景没有实测结果 |
-| `POLICY_VERSION_MISSING` | warning | 已生效裁决缺策略版本，无法追溯 |
+| `validate.py` | run 包 / dataset 包质检 + `--gate` 九项 G1 准入 | 08 §3/§9、12 §7 |
+| `normalize.py` | 生成 `normalized/<run_id>/events.jsonl`（NormalizedEvent） | 08 §9.4、12 §6 |
+| `split.py` | 连通分组 → 划分 → dataset/视图/quality/checksums | 08 §9.5、12 §6.1 |
+| `summarize.py` | 指标（阻断、硬约束、误拒、额外授权、恢复损失） | 介绍书 §7.5、12 §6.2 |
 
-## 4 dataset 检查（`validate.py --dataset`）
+结果一律三态：`passed` / `failed` / `not_checked`；无法判定就写 `not_checked` 并给原因和负责角色。
 
-| 代码 | 级别 | 含义 |
+## 3 run 包检查要点（3.1）
+
+- **载荷与校验和**：七个载荷 + `specs/`（恢复另有 `damage_files.json`）；`checksums.sha256`
+  必须递归覆盖全部载荷且不含自身，路径不得绝对或含 `..`。
+- **引用**：`spec_refs` 五个键齐备（`evaluation_inventory` 可 null），每条引用
+  `{id, version, path, sha256}` 都要能在包内解析且 hash 一致。
+- **事件**：字段/枚举/`ts`/`monotonic_ns`/`clock_id`；`rename` 必须有 `target_path`，
+  单路径动作 `target_*` 必须为 null；`success` 不能带非零 errno；路径必须在
+  `live/{config,telemetry,reports,logs}` 内。
+- **操作真值**：`operations[].expected_permission ∈ {allow,deny,unspecified}`；
+  allow/deny 必须有 `basis_ref` 且 `authorization_id` 能在 BusinessSpec 中找到；
+  `unspecified` 不许编造依据。
+- **运行元数据**：22 个必需字段；`code_commit` 为 null 时必须有 `source_archive_ref`；
+  `collection_summary` 三项为非负整数或 null；`spec_refs` 与 manifest 完全一致。
+- **文件真相**：`stage ∈ {initial,final,damaged}`；条目含 `resource_id`、`relative_path`、
+  `exists`、`content_sha256`、`business_sequence`；恢复场景必须证明
+  **damaged ≠ initial**（否则 `RECOVERY_NO_CHANGE`）。
+
+## 4 规范化规则（normalize.py）
+
+1. 主体：按 `SubjectCatalog` 由受信 `service_id` 映射到 `subject_id`；映射不到标 `unresolved`。
+2. 资源：按 `ResourceCatalog` 的 `logical_root` + `root_relative_path` + `match/max_depth`
+   匹配；命中最具体的一条，多条同深度且 id 不同判 `conflict`。
+3. 一条原始事件一条派生记录；**不按 PID/时间强行造 `operation_id`**，多 hook 不聚合。
+4. 每条记录带 `source_event_refs`（run/event/行号/events 文件 hash）与 `transform_version`。
+5. 双路径动作保留 `target_*`；`rename` 缺一端标 `unresolved`。
+6. `learning_eligible` 只在 **train + normal + usable + success** 时为 true，并写
+   `exclusion_reasons`；失败与 unknown 保留但不准入。
+7. 不 resolve Linux 路径、不消除 `..`、不改写原始 `path`。
+
+## 5 分组与划分（split.py）
+
+- 分组单位是**连通分量**：同 `family_id`、同 `comparison_id`、（metadata 中）同 `input_refs[].id`
+  的 run 连成一组，整组进同一个 split。
+- `train` 只收通过质检的 normal；违规/边界/恢复必须用
+  `--test-family/--validation-family/--development-family`（或 `--test-run/--development-run`）显式指定。
+- 只指定配对中的一半（如只把 enforcing run 放 test）会报 `GROUP_SPLIT_CONFLICT` 并拒绝生成。
+- 同一 dataset 的 `spec_refs` 基线必须一致，否则 `SPEC_BASELINE_MIXED`。
+- 校验失败**不落盘**，避免半成品 dataset 被误用。
+
+## 6 两个视图（08 §9.5）
+
+| 视图 | 内容 | 约束 |
 |---|---|---|
-| `RUN_PAYLOAD_MISSING` / `RUN_CHECKSUM_MISSING` | error | 声明了 run 但未交付载荷 / 载荷缺少 checksums |
-| `RUN_PACKAGE_INVALID` | error | 载荷自身质检未通过 |
-| `SPLIT_OVERLAP` | error | 同一 run 出现在多个 split（事件级泄漏） |
-| `SPLIT_UNKNOWN_RUN` | error | split 引用了未登记 run |
-| `SPLIT_TRAIN_NOT_NORMAL` | error | train 混入非 normal |
-| `SPLIT_FAMILY_LEAK` | error | 同一 family 跨 train/validation/test——必须整族同集 |
-| `SPLIT_UNASSIGNED` | warning | 既未划分也未登记排除原因 |
+| `learning-view.json` | `train_runs`、`validation_runs`、`normalized_refs`、三个规格引用 | 不得包含任何 test run（`LEARNING_VIEW_LEAK`） |
+| `evaluation-view.json` | `inventory_ref`、`business_spec_ref`、`test_runs`、`development_runs` | 不得与 train 重叠 |
 
-## 5 划分规则（`split.py`）
+学习端必须拒绝 `view_kind` 不匹配的视图；评测预期不进入学习字段。
 
-- 单位是 **family**：同一 family 的所有 run 必须落在同一 split。
-- train 只收 normal；含违规/边界/恢复的 family 必须用 `--test-family` / `--validation-family` 显式指定，否则拒绝生成（`FAMILY_NOT_TRAINABLE`）。
-- 同一个 family 不能同时指定为 test 与 validation（`FAMILY_CONFLICT`）。
-- 质检未通过的 run 自动进 `exclusions` 并带错误码，不静默丢弃。
-- 校验未通过时**不落盘**，避免产出一个半成品 dataset 让人误用。
+## 7 G1 准入九项（12 §7）
 
-## 6 指标口径（`summarize.py`）
+`validate.py --gate` 把九项做成一张表，任何 error 都不准入：
 
-- 按 `operation_id` 去重：一次动作的多个 hook 只算一次。
-- 分母为 0 → `na`；无数据/无真值 → `not_checked`；绝不用预期数字填空。
-- `would_deny` 单列，不计实际阻断。
-- 额外授权率：只统计"数据集实际覆盖到的职责禁止对"，未覆盖的对不进分母；未提供清单直接 `na`。
-- 恢复：RTO 从接受恢复到业务健康通过；RPO 是时间窗口；合法记录/字节损失单列，不合并成"零丢失"。
-- 按 backend 分组给出阻断率与误拒率；不同语义后端不比较速度。
+| 检查 | 通过条件 |
+|---|---|
+| 结构与版本 | 必需文件/模型/枚举/引用符合 08 |
+| 完整性 | checksums 覆盖全部载荷，所有引用可解析且 hash 一致 |
+| 主体与资源 | 有 target/cgroup 与资源映射，作用域明确 |
+| 操作语义 | open/allow/success 分开，双路径动作齐全 |
+| 授权真值 | 预期先定且有 BusinessSpec 依据，未知单列 |
+| 学习准入 | 只含 normal + 可信成功，低频记录保留 |
+| 切分 | family/comparison/派生关系不跨 split |
+| 真实性 | `evidence_kind` 不混报 |
+| 恢复 | 确认损坏、恢复报告、合法损失依据齐全 |
 
-## 7 需要 B 补进契约的四处（`contract_gaps`）
+未接入项只降级它影响的那一项：`SCHEMA_VALIDATOR_NOT_WIRED` → 结构与版本；
+`BUSINESS_SPEC_NOT_APPROVED` → 授权真值；`RECOVERY_REPORT_ABSENT` → 恢复。
 
-1. **`expected_outcomes[i]` 的期望值字段**：08 只约束 `operation_id`，未规定字段名与取值。F 初稿按 `expected: allow|deny|unsupported`。
-2. **`initial_files.json` / `final_files.json` 条目结构**：08 只说"内容、声明元数据、业务序号"。F 初稿按 `[{path, content_sha256, mode, uid, gid, biz_seq}]` 或 `{files: [...]}`。
-3. **`dataset.json` 字段**：08 只给用途。F 初稿用 `{dataset_id, seed, split_unit, runs:[{run_id,label,family_id,service_id,split,run_dir,payload_sha256}], exclusions:[{run_id,reason,error_codes}], contract_gaps}`。
-4. **`splits.json` 键名**：08 只要求三个清单。F 初稿用 `train/validation/test` + `families` + `split_unit` + `frozen`。
+## 8 指标口径（summarize.py）
 
-建议 B 在 G0 冻结这四处后，F 把读取逻辑收紧为强校验（当前是容错读取 + 上报缺口）。
+- 动作单位 = `manifest.operations[].operation_id`；多 hook 不重复计一次攻击。
+- 真值来自 `expected_permission`，与 verdict 独立；`unspecified` 不进阻断率分母。
+- **硬约束违反**（deny 却放行）与**可选择范围扩张**（unspecified 被放行）分开报告。
+- `precondition_failed` 的 run 的动作不进任何分母。
+- 额外授权率只统计数据集实际覆盖到的 deny 授权；未覆盖项不进分母，零分母 N/A。
+- 恢复：RTO=接受恢复到业务健康通过；RPO 是时间窗口；合法记录/字节损失单列，
+  不合并成"零丢失"；没有 `recovery_report.json` 就 `not_checked`。
 
-## 8 待接入
+## 9 留空项（等别人交付）
 
 | 项 | 负责 | 现状 |
 |---|---|---|
-| B 的 schema 3.0 实现与官方 fixture | B | 未发布；`quality_report.json.schema_validation.status = not_checked` |
-| 真实 run 包 | D/E（经 C 的 ScenarioRunner + A 的 collector） | 未采集；当前只有 F 自造 fixture |
+| `Dataset.validate`（结构校验） | B | 未发布；`structure_version` 记 `not_checked` |
+| BusinessSpec / 五个规格首版与审批 | B 汇总、组长批准 | 只有 fixture 自造版本，未 approved 时授权真值降级 |
 | `recovery_report.json` | C | 未生成；恢复指标 `not_checked` |
+| 真实 run 包 | D/E（C 入口 + A 采集） | 未采集；当前全是 fixture，不产生实测性能/阻断结论 |
 
-## 9 用法
+## 10 用法
 
 ```powershell
-# 自造 fixture（不是 B 的正式 fixture，只验证管道）
+# fixture（不是 B 的正式 fixture，只验证管道）
 python scripts/data/make_fixtures.py --out tmp/fixtures
 
-# 单个 run 包质检
-python scripts/data/validate.py --run data/raw/normal/<run_id> --out tmp/report.json
+# 单包质检
+python scripts/data/validate.py --run data/raw/normal/<run_id>
 
-# 生成 processed dataset 与划分（按 family 整族分配）
+# 生成 dataset（连通分组 + 规范化 + 两视图）
 python scripts/data/split.py --raw data/raw --out data/processed/power-v1 `
-    --dataset-id power-v1 --test-family fam-b --validation-family fam-c
+    --dataset-id power-v1 --test-family fam-b --validation-family fam-c --development-family fam-d
 
-# dataset 复查
+# 复查 / G1 准入 / 指标
 python scripts/data/validate.py --dataset data/processed/power-v1
+python scripts/data/validate.py --gate data/processed/power-v1
+python scripts/data/summarize.py --dataset data/processed/power-v1 --markdown artifacts/metrics.md
 
-# 指标
-python scripts/data/summarize.py --dataset data/processed/power-v1 `
-    --out artifacts/metrics.json --markdown artifacts/metrics.md
-```
+# 单独重跑规范化
+python scripts/data/normalize.py --run data/raw/normal/<run_id> --split train --out data/processed/power-v1
 
-自测（stdlib unittest，无第三方依赖）：
-
-```powershell
+# 自测
 python scripts/data/tests/test_quality.py -v
 ```
 
 退出码：0 通过；2 数据或参数错误（08 §7）。
 
-## 10 已知限制
+## 11 已知限制
 
-- 不在 Windows 上 resolve/realpath Linux 路径，只做字符串切分判断逻辑分区。
-- 不校验 08 未冻结的结构；遇到不认识的结构上报 `contract_gap` 而不是猜。
-- 不下结论说"这批数据能用于学习"——覆盖度与业务阶段判断由组长/B 确认，F 只给缺失项清单。
-- fixture 通过不等于实测通过，报告里不会出现"实测"字样。
+- 不验证 Linux 对象身份：软链接/硬链接/别名的真实性由 A/C 的证据决定。
+- 不在 Windows 上 resolve Linux 路径，只做字符串切分判断逻辑分区。
+- 不校验 B 的 schema 结构，遇到契约外结构报 `FIELD_MISSING`/`TYPE_INVALID` 而非猜测。
+- fixture 通过不等于实测通过；报告里不会出现"实测"字样。
