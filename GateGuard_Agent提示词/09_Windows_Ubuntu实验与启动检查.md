@@ -1,6 +1,6 @@
 # Windows VS Code 与 Ubuntu 实验约定
 
-文档版本 3.1，2026-11-24。目标是保持 Windows 开发习惯，先在 Ubuntu 验证 Linux 能力，再验证 openEuler。这里只提供后续实施步骤，文档更新不会自动安装软件、启动 VM 或修改内核。
+文档版本 3.2，2026-11-30；数据 schema 为 3.1。首版保持 Windows 开发习惯，只在 Ubuntu 验证完整流程；openEuler 留作后续扩展。这里只提供后续实施步骤，文档更新不会自动安装软件、启动 VM 或修改内核。
 
 ## 推荐环境
 
@@ -33,9 +33,9 @@ VS Code 在 Windows 显示，但 Remote-SSH 窗口的终端、调试与 Python �
 
 需要修改启动参数、重启或调整内核时，先记录现状、必要性和回退办法，由组长确认具体环境操作。保留现有安全模块，不为让 demo 通过而关闭 AppArmor/SELinux 或全局安全机制。BPF LSM 不可用时报告原因，不能无声改成 fanotify 并沿用精细权限承诺。
 
-## Ubuntu 到 openEuler
+## 后续可选：Ubuntu 到 openEuler
 
-Ubuntu 用于首轮开发与完整闭环；openEuler 单独记录内核、BTF、LSM、工具链、Python 和文件系统能力，再重编译、重新绑定资源、重跑能力矩阵和核心用例。CO-RE 能帮助字段适配，但不保证所有 hook/helper 可用。最终报告分别列出两平台实测范围，禁止把 Ubuntu 通过写成 openEuler 已通过。
+Ubuntu 用于首轮开发与完整闭环；openEuler 单独记录内核、BTF、LSM、工具链、Python 和文件系统能力，再重编译、重新绑定资源、重跑能力矩阵和核心用例。CO-RE 能帮助字段适配，但不保证所有 hook/helper 可用。若后续实施迁移，报告分别列出两平台实测范围，禁止把 Ubuntu 通过写成 openEuler 已通过。
 
 ## 参考
 
