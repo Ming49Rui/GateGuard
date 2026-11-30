@@ -1,17 +1,17 @@
-"""GateGuard run/dataset 包质检（任务 F，契约 3.0）。
+"""GateGuard run / dataset 包质检与 G1 准入（任务 F，契约 3.1）。
 
 用法::
 
-    python scripts/data/validate.py --run  data/raw/normal/<run_id>
+    python scripts/data/validate.py --run     data/raw/normal/<run_id>
     python scripts/data/validate.py --dataset data/processed/<dataset_id>
+    python scripts/data/validate.py --gate    data/processed/<dataset_id>
     python scripts/data/validate.py --run <dir> --out tmp/report.json --strict
 
-退出码遵循 08 §7：0 通过；2 参数或数据错误。质检失败返回 2，不返回 0。
+退出码遵循 08 §7：0 通过；2 参数或数据错误。
 
-本工具只做 F 负责的"业务质量与真值一致性"检查：文件齐全、checksum、
-ID 唯一、时钟、枚举、result/errno 关系、真值缺失、越界路径、恢复前是否
-确有变化。schema 的结构校验归 B（Dataset.validate），B 交付后接入，
-两侧结论并列写入 quality_report.json，互不替代。
+职责边界：结构与枚举由 08 契约约束，B 会另有 Dataset.validate 实现；本工具做
+F 负责的业务语义质检 + 12 §7 的 G1 准入清单。两侧结论并列写入
+quality_report.json，互不替代（schema_validation 仍标 not_checked）。
 """
 
 from __future__ import annotations
@@ -26,222 +26,202 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import (  # noqa: E402
     CHECKSUMS_FILE,
+    DAMAGE_FILES,
+    DATASET_FIELDS,
     DECISION_FIELDS,
     EVIDENCE_KINDS,
+    EVALUATION_VIEW_FIELDS,
     EVENT_FIELDS,
     EVENT_REQUIRED_NON_NULL,
     EXIT_DATA_INVALID,
     EXIT_OK,
+    EXPECTED_PERMISSIONS,
+    FILE_ENTRY_FIELDS,
+    FILE_TRUTH_FIELDS,
     LABELS,
+    LEARNING_VIEW_FIELDS,
     MANIFEST_FIELDS,
+    MANIFEST_OPERATION_FIELDS,
+    METADATA_FIELDS,
+    NORMALIZATION_STATUS,
+    NORMALIZED_EVENT_FIELDS,
     OPERATIONS,
+    OUTCOME_FIELDS,
     PAYLOAD_FILES,
+    QUALITY_REPORT_FIELDS,
+    RECOVERY_REPORT,
     RESULTS,
+    RUN_REF_FIELDS,
     SCHEMA_VERSION,
+    SINGLE_PATH_OPERATIONS,
+    SPLITS_FIELDS,
     VERDICTS,
     Report,
-    entry_business_seq,
-    entry_content_hash,
     enable_utf8_stdio,
+    index_file_entries,
+    is_hex64,
+    is_int,
     is_valid_ts,
     iter_jsonl,
-    normalize_file_truth,
+    iter_package_files,
+    parse_checksums_file,
     partition_problem,
     read_json_file,
+    relative_path_problem,
+    sha256_file,
+    spec_items,
+    validate_ref,
+    validate_spec_refs,
     verify_checksums,
 )
 
 
+def _require_fields(rep: Report, obj: dict[str, Any], fields: tuple[str, ...], locator: str, what: str) -> None:
+    for name in fields:
+        if name not in obj:
+            rep.error("FIELD_MISSING", f"{locator}.{name}", f"{what} 缺少字段 {name}")
+
+
+def _enum(rep: Report, value: Any, allowed: set[str], locator: str, what: str) -> None:
+    if value is not None and value not in allowed:
+        rep.error("ENUM_INVALID", locator, f"{what}={value!r} 不在契约枚举 {sorted(allowed)} 内")
+
+
+# ---------------------------------------------------------------------------
+# run 包
+# ---------------------------------------------------------------------------
+
+
 def validate_run(run_dir: Path, report: Report | None = None) -> Report:
-    """校验一个 run 包。返回的 Report.status 为 passed / failed / not_checked。"""
     rep = report or Report(str(run_dir), "run")
     if not run_dir.is_dir():
         rep.error("RUN_DIR_MISSING", str(run_dir), "run 目录不存在")
         return rep
 
-    # --- 1. 载荷文件齐全 ------------------------------------------------
-    present: list[str] = []
+    # --- 1 载荷文件 -----------------------------------------------------
+    present = [name for name in PAYLOAD_FILES if (run_dir / name).is_file()]
     for name in PAYLOAD_FILES:
-        if (run_dir / name).is_file():
-            present.append(name)
-        else:
+        if name not in present:
             rep.error("FILE_MISSING", name, f"缺少载荷文件 {name}")
-    rep.check(
-        "payload_files",
-        "passed" if len(present) == len(PAYLOAD_FILES) else "failed",
-        f"{len(present)}/{len(PAYLOAD_FILES)}",
-    )
+    if not (run_dir / "specs").is_dir():
+        rep.error("FILE_MISSING", "specs/", "缺少 specs/ 目录（08 §4 要求规格载荷随包交付）")
+    rep.check("payload_files", "passed" if len(present) == len(PAYLOAD_FILES) else "failed", f"{len(present)}/{len(PAYLOAD_FILES)}")
 
-    # --- 2. checksums ---------------------------------------------------
+    # --- 2 checksums ----------------------------------------------------
     if (run_dir / CHECKSUMS_FILE).is_file():
-        for finding in verify_checksums(run_dir, present):
+        for finding in verify_checksums(run_dir):
+            if finding.code == "CHECKSUM_NOT_COVERED":
+                continue  # 下面统一报告，避免重复
             rep.findings.append(finding)
-        rep.check("checksums", "passed" if not _has_code(rep, "CHECKSUM_") else "failed")
+        entries, _ = parse_checksums_file(run_dir / CHECKSUMS_FILE)
+        for rel in sorted(set(iter_package_files(run_dir)) - set(entries)):
+            rep.error("CHECKSUM_NOT_COVERED", rel, f"载荷 {rel} 未被校验和覆盖")
+        rep.check("checksums", "passed" if not rep.has_code("CHECKSUM_") else "failed")
     else:
         rep.check("checksums", "failed", "缺少 checksums.sha256")
 
-    # --- 3. events ------------------------------------------------------
+    # --- 3 事件 ---------------------------------------------------------
     events: list[dict[str, Any]] = []
     event_ids: set[str] = set()
     clock_ids: set[Any] = set()
     event_run_ids: set[Any] = set()
-    event_service_ids: set[Any] = set()
+    event_services: set[Any] = set()
     for lineno, ev in iter_jsonl(run_dir / "events.jsonl", rep, "events.jsonl"):
         loc = f"events.jsonl:{lineno}"
         events.append(ev)
-        for field_name in EVENT_FIELDS:
-            if field_name not in ev:
-                rep.error("FIELD_MISSING", f"{loc}.{field_name}", f"Event 缺少字段 {field_name}")
-        for field_name in EVENT_REQUIRED_NON_NULL:
-            if ev.get(field_name) is None:
-                rep.error(
-                    "FIELD_NULL_REQUIRED",
-                    f"{loc}.{field_name}",
-                    f"Event.{field_name} 不允许为 null（缺证据不能默认通过）",
-                )
+        _require_fields(rep, ev, EVENT_FIELDS, loc, "Event")
+        for name in EVENT_REQUIRED_NON_NULL:
+            if ev.get(name) is None:
+                rep.error("FIELD_NULL_REQUIRED", f"{loc}.{name}", f"Event.{name} 不允许为 null")
         if ev.get("schema_version") not in (None, SCHEMA_VERSION):
-            rep.error(
-                "SCHEMA_VERSION_UNSUPPORTED",
-                f"{loc}.schema_version",
-                f"schema_version={ev.get('schema_version')!r}，本工具只处理 {SCHEMA_VERSION}",
-            )
+            rep.error("SCHEMA_VERSION_UNSUPPORTED", f"{loc}.schema_version", f"schema_version={ev.get('schema_version')!r}")
         eid = ev.get("event_id")
         if isinstance(eid, str):
             if eid in event_ids:
                 rep.error("EVENT_ID_DUP", f"{loc}.event_id", f"event_id 重复：{eid}")
             event_ids.add(eid)
         if ev.get("ts") is not None and not is_valid_ts(ev.get("ts")):
-            rep.error(
-                "TS_INVALID",
-                f"{loc}.ts",
-                f"ts 必须是 UTC ISO 8601 且以 Z 结尾，实际 {ev.get('ts')!r}",
-            )
+            rep.error("TS_INVALID", f"{loc}.ts", f"ts 必须是 UTC ISO 8601 且以 Z 结尾：{ev.get('ts')!r}")
         mns = ev.get("monotonic_ns")
-        if mns is not None and (isinstance(mns, bool) or not isinstance(mns, int) or mns < 0):
+        if mns is not None and (not is_int(mns) or mns < 0):
             rep.error("MONOTONIC_INVALID", f"{loc}.monotonic_ns", f"monotonic_ns 非法：{mns!r}")
         if ev.get("clock_id") is not None:
             clock_ids.add(ev.get("clock_id"))
-        if ev.get("operation") is not None and ev.get("operation") not in OPERATIONS:
-            rep.error(
-                "ENUM_INVALID",
-                f"{loc}.operation",
-                f"operation={ev.get('operation')!r} 不在契约枚举内",
-            )
-        if ev.get("result") is not None and ev.get("result") not in RESULTS:
-            rep.error(
-                "ENUM_INVALID", f"{loc}.result", f"result={ev.get('result')!r} 不在契约枚举内"
-            )
-        if ev.get("evidence_kind") is not None and ev.get("evidence_kind") not in EVIDENCE_KINDS:
-            rep.error(
-                "ENUM_INVALID",
-                f"{loc}.evidence_kind",
-                f"evidence_kind={ev.get('evidence_kind')!r} 不在契约枚举内",
-            )
+        _enum(rep, ev.get("operation"), OPERATIONS, f"{loc}.operation", "operation")
+        _enum(rep, ev.get("result"), RESULTS, f"{loc}.result", "result")
+        _enum(rep, ev.get("evidence_kind"), EVIDENCE_KINDS, f"{loc}.evidence_kind", "evidence_kind")
         _check_result_errno(rep, loc, ev)
+        _check_event_targets(rep, loc, ev)
         if ev.get("evidence_kind") and ev.get("evidence_kind") != "real":
-            rep.warn(
-                "EVIDENCE_NOT_REAL",
-                f"{loc}.evidence_kind",
-                "主机访问证据应为 real；fixture/simulated_input 不得用于学习或验收结论",
-            )
+            rep.warn("EVIDENCE_NOT_REAL", f"{loc}.evidence_kind", "主机访问证据应为 real")
         problem = partition_problem(ev.get("path"))
         if problem:
             rep.error("PATH_OUTSIDE_PARTITIONS", f"{loc}.path", problem)
         if ev.get("run_id") is not None:
             event_run_ids.add(ev.get("run_id"))
         if ev.get("service_id") is not None:
-            event_service_ids.add(ev.get("service_id"))
+            event_services.add(ev.get("service_id"))
 
     if len(event_run_ids) > 1:
-        rep.error(
-            "RUN_ID_MIXED", "events.jsonl", f"同一 run 内出现多个 run_id：{sorted(map(str, event_run_ids))}"
-        )
+        rep.error("RUN_ID_MIXED", "events.jsonl", f"同一 run 出现多个 run_id：{sorted(map(str, event_run_ids))}")
     if event_run_ids and run_dir.name not in event_run_ids:
-        rep.error(
-            "RUN_ID_DIR_MISMATCH",
-            "events.jsonl",
-            f"事件 run_id={sorted(map(str, event_run_ids))} 与目录名 {run_dir.name} 不一致",
-        )
+        rep.error("RUN_ID_DIR_MISMATCH", "events.jsonl", f"事件 run_id 与目录名 {run_dir.name} 不一致")
     if len(clock_ids) > 1:
-        rep.warn(
-            "CLOCK_ID_MIXED",
-            "events.jsonl",
-            f"事件混用多个 clock_id：{sorted(map(str, clock_ids))}；monotonic_ns 不可跨 clock 比较",
-        )
+        rep.warn("CLOCK_ID_MIXED", "events.jsonl", f"混用多个 clock_id：{sorted(map(str, clock_ids))}")
     rep.check(
         "events",
-        "passed" if events and not _has_code(rep, ("FIELD_", "EVENT_ID_DUP", "TS_INVALID", "ENUM_INVALID")) else "failed",
-        f"{len(events)} 条事件",
+        "passed" if events and not rep.has_code(("FIELD_", "EVENT_ID_DUP", "TS_INVALID", "ENUM_INVALID")) else "failed",
+        f"{len(events)} 条",
     )
 
-    # --- 4. manifest（场景真值） ---------------------------------------
+    # --- 4 manifest + 规格 ----------------------------------------------
     manifest = read_json_file(run_dir / "manifest.json", rep, "manifest.json")
-    label = None
-    operations_ids: set[str] = set()
+    label: str | None = None
+    operation_ids: set[str] = set()
+    specs: dict[str, dict[str, Any]] = {}
     if isinstance(manifest, dict):
-        for field_name in MANIFEST_FIELDS:
-            if field_name not in manifest:
-                rep.error("FIELD_MISSING", f"manifest.json.{field_name}", f"Manifest 缺少字段 {field_name}")
+        _require_fields(rep, manifest, MANIFEST_FIELDS, "manifest.json", "ScenarioManifest")
         label = manifest.get("label")
-        if label is not None and label not in LABELS:
-            rep.error("ENUM_INVALID", "manifest.json.label", f"label={label!r} 不在契约枚举内")
+        _enum(rep, label, LABELS, "manifest.json.label", "label")
         if manifest.get("schema_version") not in (None, SCHEMA_VERSION):
-            rep.error(
-                "SCHEMA_VERSION_UNSUPPORTED",
-                "manifest.json.schema_version",
-                f"schema_version={manifest.get('schema_version')!r}",
-            )
-        operations_ids = _check_manifest_operations(rep, manifest)
-        _check_expected_outcomes(rep, manifest, operations_ids)
+            rep.error("SCHEMA_VERSION_UNSUPPORTED", "manifest.json.schema_version", f"{manifest.get('schema_version')!r}")
+        refs = validate_spec_refs(manifest.get("spec_refs"), run_dir, "manifest.json.spec_refs", rep)
+        for key, ref in refs.items():
+            payload = _load_spec(ref, run_dir)
+            if payload is None:
+                rep.error("SPEC_PAYLOAD_INVALID", f"manifest.json.spec_refs.{key}", "引用文件无法解析为 JSON 对象")
+            else:
+                specs[key] = payload
+        operation_ids = _check_manifest_operations(rep, manifest, specs)
+        if label == "recovery" and not manifest.get("recovery_trigger"):
+            rep.error("RECOVERY_TRIGGER_MISSING", "manifest.json.recovery_trigger", "recovery 场景必须声明触发方式")
+        msid = manifest.get("service_id")
+        if msid is not None and event_services and msid not in event_services:
+            rep.error("SERVICE_ID_MISMATCH", "manifest.json.service_id", f"{msid!r} 与事件 {sorted(map(str, event_services))} 不一致")
         declared_without_event = sorted(
-            operations_ids - {ev.get("operation_id") for ev in events if ev.get("operation_id")}
+            operation_ids - {ev.get("operation_id") for ev in events if ev.get("operation_id")}
         )
         if declared_without_event:
-            rep.warn(
-                "OPERATION_WITHOUT_EVENT",
-                "manifest.json.operations",
-                f"声明的操作没有任何事件能证明它被执行：{declared_without_event}",
-            )
-        if label == "recovery" and not manifest.get("recovery_trigger"):
-            rep.error(
-                "RECOVERY_TRIGGER_MISSING",
-                "manifest.json.recovery_trigger",
-                "recovery 场景必须声明 recovery_trigger（损坏如何被确认与触发）",
-            )
-        msid = manifest.get("service_id")
-        if msid is not None and event_service_ids and msid not in event_service_ids:
-            rep.error(
-                "SERVICE_ID_MISMATCH",
-                "manifest.json.service_id",
-                f"manifest.service_id={msid!r} 与事件中的 {sorted(map(str, event_service_ids))} 不一致",
-            )
-    elif manifest is None:
-        label = None
+            rep.warn("OPERATION_WITHOUT_EVENT", "manifest.json.operations", f"声明的操作没有事件证明被执行：{declared_without_event}")
+    rep.check(
+        "manifest",
+        "passed" if isinstance(manifest, dict) and not rep.has_code(("MANIFEST_", "SPEC_", "OPERATION_ID")) else "failed",
+    )
 
-    # --- 5. metadata ----------------------------------------------------
+    # --- 5 metadata -----------------------------------------------------
     metadata = read_json_file(run_dir / "metadata.json", rep, "metadata.json")
     if isinstance(metadata, dict):
-        recommended = [k for k in ("os", "kernel", "seed", "clock_id", "commit", "toolchain")]
-        missing_meta = [k for k in recommended if k not in metadata]
-        if missing_meta:
-            rep.warn(
-                "METADATA_RECOMMENDED_MISSING",
-                "metadata.json",
-                f"建议记录但缺失：{missing_meta}（08 §4 要求可追溯环境与提交）",
-            )
-        if metadata.get("schema_version") not in (None, SCHEMA_VERSION):
-            rep.warn(
-                "SCHEMA_VERSION_UNSUPPORTED",
-                "metadata.json.schema_version",
-                f"metadata.schema_version={metadata.get('schema_version')!r}",
-            )
+        _require_fields(rep, metadata, METADATA_FIELDS, "metadata.json", "metadata")
+        _check_metadata(rep, metadata, run_dir.name, manifest)
+    rep.check("metadata", "passed" if isinstance(metadata, dict) and not rep.has_code("METADATA_") else "failed")
 
-    # --- 6. outcomes（独立于 Guard 的实测结果） ------------------------
+    # --- 6 outcomes -----------------------------------------------------
     outcomes: list[dict[str, Any]] = []
     seen_ops: set[str] = set()
     for lineno, item in iter_jsonl(run_dir / "outcomes.jsonl", rep, "outcomes.jsonl"):
         loc = f"outcomes.jsonl:{lineno}"
         outcomes.append(item)
+        _require_fields(rep, item, OUTCOME_FIELDS, loc, "Outcome")
         oid = item.get("operation_id")
         if not isinstance(oid, str) or not oid:
             rep.error("OUTCOME_FIELD_MISSING", f"{loc}.operation_id", "outcome 缺少 operation_id")
@@ -249,370 +229,618 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
             rep.error("OUTCOME_DUP", f"{loc}.operation_id", f"operation_id 重复统计：{oid}")
         else:
             seen_ops.add(oid)
-        if item.get("result") not in RESULTS:
-            rep.error(
-                "ENUM_INVALID", f"{loc}.result", f"outcome.result={item.get('result')!r} 不在契约枚举内"
-            )
+        _enum(rep, item.get("result"), RESULTS, f"{loc}.result", "result")
+        if item.get("errno") is not None and not is_int(item.get("errno")):
+            rep.error("TYPE_INVALID", f"{loc}.errno", "errno 必须是整数或 null")
+        if item.get("evidence_refs") is not None and not isinstance(item.get("evidence_refs"), list):
+            rep.error("TYPE_INVALID", f"{loc}.evidence_refs", "evidence_refs 必须是数组")
         if label in ("violation", "boundary", "recovery") and not item.get("result"):
             rep.error("OUTCOME_FIELD_MISSING", f"{loc}.result", "违规/边界/恢复场景必须记录实测结果")
     if not outcomes:
         if label in ("violation", "boundary"):
-            rep.error(
-                "OUTCOME_EMPTY", "outcomes.jsonl", "违规/边界场景没有记录实测结果，无法证明前置条件成立"
-            )
+            rep.error("OUTCOME_EMPTY", "outcomes.jsonl", "违规/边界场景没有实测结果，无法证明前置条件")
         elif label == "normal":
             rep.warn("OUTCOME_EMPTY", "outcomes.jsonl", "normal 场景没有记录业务结果")
     rep.check("outcomes", "passed" if outcomes else "not_checked", f"{len(outcomes)} 条")
 
-    # --- 7. decisions（可能为空：未启用 Guard） ------------------------
+    # --- 7 decisions ----------------------------------------------------
     decisions = 0
     for lineno, item in iter_jsonl(run_dir / "decisions.jsonl", rep, "decisions.jsonl"):
         decisions += 1
         loc = f"decisions.jsonl:{lineno}"
-        for field_name in DECISION_FIELDS:
-            if field_name not in item:
-                rep.error("FIELD_MISSING", f"{loc}.{field_name}", f"Decision 缺少字段 {field_name}")
-        if item.get("verdict") not in VERDICTS:
-            rep.error(
-                "ENUM_INVALID", f"{loc}.verdict", f"verdict={item.get('verdict')!r} 不在契约枚举内"
-            )
+        _require_fields(rep, item, DECISION_FIELDS, loc, "Decision")
+        _enum(rep, item.get("verdict"), VERDICTS, f"{loc}.verdict", "verdict")
         if "enforced" in item and not isinstance(item.get("enforced"), bool):
             rep.error("TYPE_INVALID", f"{loc}.enforced", "enforced 必须是布尔值")
         if item.get("verdict") in ("allow", "deny") and item.get("policy_version") is None:
-            rep.warn(
-                "POLICY_VERSION_MISSING",
-                f"{loc}.policy_version",
-                "已生效裁决缺少 policy_version，无法追溯策略版本",
-            )
+            rep.warn("POLICY_VERSION_MISSING", f"{loc}.policy_version", "已生效裁决缺少 policy_version")
     rep.check(
         "decisions",
         "passed" if decisions else "not_checked",
         f"{decisions} 条" if decisions else "未启用 Guard（空文件，契约允许）",
     )
 
-    # --- 8. 文件真值 ----------------------------------------------------
-    rep.gap(
-        "FILE_TRUTH_SHAPE",
-        "08 §4 只规定 initial/final 文件真值包含内容、声明元数据与业务序号，未冻结外层结构；"
-        "F 初稿按 [entry, ...] 或 {files: [...]} 读取，条目要求 path + content_sha256 + 业务序号",
-        needs="在 08 §4 冻结这两个文件的条目字段名与业务序号字段",
-    )
-    initial_raw = read_json_file(run_dir / "initial_files.json", rep, "initial_files.json")
-    final_raw = read_json_file(run_dir / "final_files.json", rep, "final_files.json")
-    initial, init_reason = normalize_file_truth(initial_raw)
-    final, final_reason = normalize_file_truth(final_raw)
-    if init_reason or final_reason:
-        rep.error(
-            "FILE_TRUTH_UNREADABLE",
-            "initial_files.json/final_files.json",
-            f"无法按契约用途读出文件真值：{init_reason or final_reason}",
-        )
-    for mapping, name in ((initial, "initial_files.json"), (final, "final_files.json")):
-        for path in mapping:
-            problem = partition_problem(path)
-            if problem:
-                rep.error("PATH_OUTSIDE_PARTITIONS", f"{name}:{path}", problem)
+    # --- 8 文件真值 -----------------------------------------------------
+    truths: dict[str, dict[str, dict[str, Any]]] = {}
+    for name, stage in (("initial_files.json", "initial"), ("final_files.json", "final"), (DAMAGE_FILES, "damaged")):
+        path = run_dir / name
+        if not path.is_file():
+            if name == DAMAGE_FILES and label == "recovery":
+                rep.error("DAMAGE_FILES_MISSING", name, "恢复场景必须保留损坏后事实 damage_files.json")
+            continue
+        payload = read_json_file(path, rep, name)
+        if not isinstance(payload, dict):
+            continue
+        _require_fields(rep, payload, FILE_TRUTH_FIELDS, name, "文件真值")
+        _enum(rep, payload.get("stage"), {"initial", "final", "damaged"}, f"{name}.stage", "stage")
+        if payload.get("stage") != stage:
+            rep.error("FILE_TRUTH_STAGE_MISMATCH", f"{name}.stage", f"应为 {stage!r}，实际 {payload.get('stage')!r}")
+        entries = payload.get("files")
+        if not isinstance(entries, list):
+            rep.error("TYPE_INVALID", f"{name}.files", "files 必须是数组")
+            continue
+        for idx, entry in enumerate(entries):
+            loc = f"{name}.files[{idx}]"
+            if not isinstance(entry, dict):
+                rep.error("TYPE_INVALID", loc, "条目必须是对象")
+                continue
+            _require_fields(rep, entry, FILE_ENTRY_FIELDS, loc, "文件条目")
+            if relative_path_problem(entry.get("relative_path"), f"{loc}.relative_path", rep):
+                pass
+            _check_resource_id(rep, entry.get("resource_id"), f"{loc}.resource_id", specs)
+            _check_metadata_checks(rep, entry, loc)
+        truths[stage] = index_file_entries(payload)
 
-    changed = _changed_paths(initial, final)
+    initial, final, damaged = truths.get("initial", {}), truths.get("final", {}), truths.get("damaged", {})
     if label == "recovery":
-        if not changed:
-            rep.error(
-                "RECOVERY_NO_CHANGE",
-                "initial_files.json/final_files.json",
-                "恢复场景必须先证明合成数据确实发生变化；前后真值完全一致不能作为恢复证据",
-            )
-        if not any(entry_content_hash(e) for e in final.values()):
+        if damaged and initial and not _differs(initial, damaged):
+            rep.error("RECOVERY_NO_CHANGE", DAMAGE_FILES, "损坏后事实与初始完全一致：不能作为恢复证据")
+        if damaged and final and not _differs(final, damaged):
+            rep.warn("RECOVERY_NO_RESTORE", "final_files.json", "恢复后与损坏后完全一致，无法证明已切回恢复点")
+        if not (run_dir / RECOVERY_REPORT).is_file():
             rep.unverified_item(
-                "RECOVERY_HASH_MISSING",
-                "final_files 没有 content_sha256，无法核对内容恢复；只能标 not_checked",
-                owner="C/E",
+                "RECOVERY_REPORT_ABSENT",
+                "该 run 未生成 recovery_report.json；恢复指标只能记 not_checked",
+                owner="C",
             )
-    rep.check(
-        "file_truth",
-        "passed" if (initial or final) and not _has_code(rep, "PATH_OUTSIDE_PARTITIONS") else "not_checked",
-        f"initial {len(initial)} / final {len(final)} 条，变化 {len(changed)} 条",
-    )
+    rep.check("file_truth", "passed" if truths else "not_checked", f"initial={len(initial)} damaged={len(damaged)} final={len(final)}")
 
-    # --- 9. 跨文件运行标识 ---------------------------------------------
-    for name in ("decisions.jsonl",):
-        for lineno, item in iter_jsonl(run_dir / name, rep, f"{name}#runid"):
-            rid = item.get("run_id")
-            if rid is not None and event_run_ids and rid not in event_run_ids:
-                rep.warn(
-                    "RUN_ID_MISMATCH",
-                    f"{name}:{lineno}.run_id",
-                    f"{name} 的 run_id={rid!r} 与事件不一致",
-                )
-
-    # --- 10. 未接入的正式 schema 校验 ----------------------------------
+    # --- 9 未接入项 -----------------------------------------------------
     rep.unverified_item(
         "SCHEMA_VALIDATOR_NOT_WIRED",
-        "B 的 schema 3.0 实现（Dataset.validate）尚未发布；本报告只是 F 的业务质量检查，"
-        "不等价于契约结构校验",
+        "B 的 schema 3.1 实现（Dataset.validate）尚未发布；本报告是 F 的业务语义检查，不等价于结构校验",
         owner="B",
     )
+    if specs.get("business_spec") is not None and not _spec_approved(specs.get("business_spec")):
+        rep.unverified_item(
+            "BUSINESS_SPEC_NOT_APPROVED",
+            "BusinessSpec 未标记 approved；该 run 的授权预期不能当作已批准真值用于最终评测",
+            owner="B/组长",
+        )
     return rep
 
 
+# ---------------------------------------------------------------------------
+# run 内部检查
+# ---------------------------------------------------------------------------
+
+
+def _load_spec(ref: dict[str, Any], root: Path) -> dict[str, Any] | None:
+    try:
+        payload = json.loads((root / ref["path"]).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, KeyError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _check_result_errno(rep: Report, loc: str, ev: dict[str, Any]) -> None:
+    result, errno = ev.get("result"), ev.get("errno")
+    if result == "success" and is_int(errno) and errno != 0:
+        rep.error("RESULT_ERRNO_CONFLICT", f"{loc}.errno", f"result=success 却带 errno={errno}")
+    if result == "failed" and (errno is None or errno == 0):
+        rep.warn("FAILED_WITHOUT_ERRNO", f"{loc}.errno", "result=failed 但没有非零 errno")
+
+
+def _check_event_targets(rep: Report, loc: str, ev: dict[str, Any]) -> None:
+    operation = ev.get("operation")
+    if operation == "rename":
+        if not ev.get("target_path"):
+            rep.error("TARGET_PATH_MISSING", f"{loc}.target_path", "rename 必须记录目标路径")
+    elif operation in SINGLE_PATH_OPERATIONS:
+        if ev.get("target_path") is not None or ev.get("target_resource_id") is not None:
+            rep.error("TARGET_PATH_UNEXPECTED", f"{loc}.target_path", f"{operation} 是单路径动作，target_* 必须为 null")
+
+
+def _check_manifest_operations(rep: Report, manifest: dict[str, Any], specs: dict[str, Any]) -> set[str]:
+    operations = manifest.get("operations")
+    ids: set[str] = set()
+    if not isinstance(operations, list):
+        rep.error("TYPE_INVALID", "manifest.json.operations", "operations 必须是列表")
+        return ids
+    authorized = _authorization_map(specs.get("business_spec"))
+    has_catalog = specs.get("business_spec") is not None
+    for idx, item in enumerate(operations):
+        loc = f"manifest.json.operations[{idx}]"
+        if not isinstance(item, dict):
+            rep.error("TYPE_INVALID", loc, "操作项必须是对象")
+            continue
+        _require_fields(rep, item, MANIFEST_OPERATION_FIELDS, loc, "操作项")
+        oid = item.get("operation_id")
+        if not isinstance(oid, str) or not oid:
+            rep.error("FIELD_MISSING", f"{loc}.operation_id", "缺少 operation_id")
+            continue
+        if oid in ids:
+            rep.error("OPERATION_ID_DUP", f"{loc}.operation_id", f"operation_id 重复：{oid}")
+        ids.add(oid)
+        operation = item.get("operation")
+        _enum(rep, operation, OPERATIONS, f"{loc}.operation", "operation")
+        expected = item.get("expected_permission")
+        _enum(rep, expected, EXPECTED_PERMISSIONS, f"{loc}.expected_permission", "expected_permission")
+        relative_path_problem(item.get("relative_path"), f"{loc}.relative_path", rep)
+        if operation == "rename":
+            if not item.get("target_resource_id") or not item.get("target_relative_path"):
+                rep.error("TARGET_PATH_MISSING", loc, "rename 必须给出目标资源与目标相对路径")
+            else:
+                relative_path_problem(item.get("target_relative_path"), f"{loc}.target_relative_path", rep)
+        elif operation in SINGLE_PATH_OPERATIONS:
+            if item.get("target_resource_id") is not None or item.get("target_relative_path") is not None:
+                rep.error("TARGET_PATH_UNEXPECTED", loc, f"{operation} 单路径动作的 target_* 必须为 null")
+        if operation == "create" and isinstance(item.get("parameters"), dict) and not item["parameters"].get("parent_dir"):
+            rep.warn("CREATE_PARENT_UNRECORDED", loc, "create 场景未在 parameters 登记父目录（08 §9.2）")
+        if expected in ("allow", "deny"):
+            _check_basis_ref(rep, item.get("basis_ref"), f"{loc}.basis_ref", authorized, has_catalog)
+        elif expected == "unspecified" and item.get("basis_ref") not in (None, {}, []):
+            rep.warn("UNSPECIFIED_WITH_BASIS", loc, "expected_permission=unspecified 不应编造已批准依据")
+    if not ids:
+        rep.error("OPERATIONS_EMPTY", "manifest.json.operations", "场景未声明任何操作")
+    return ids
+
+
+def _check_basis_ref(rep: Report, basis: Any, locator: str, authorized: dict[str, str], has_catalog: bool = True) -> None:
+    if not isinstance(basis, dict):
+        rep.error("BASIS_REF_MISSING", locator, "expected_permission 为 allow/deny 时必须给出 basis_ref")
+        return
+    for key in ("spec_id", "version"):
+        if not isinstance(basis.get(key), str) or not basis.get(key):
+            rep.error("BASIS_REF_INVALID", f"{locator}.{key}", f"basis_ref 缺少 {key}")
+            return
+    auth_id = basis.get("authorization_id")
+    if auth_id is None:
+        rep.warn("BASIS_AUTH_NULL", locator, "authorization_id 为 null 时应说明使用的是 scope/default_permission")
+        return
+    if not has_catalog:
+        return  # BusinessSpec 未加载时上面已报错，不重复报未知授权
+    if auth_id not in authorized:
+        rep.error("BASIS_AUTH_UNKNOWN", f"{locator}.authorization_id", f"BusinessSpec 中不存在授权条目 {auth_id!r}")
+
+
+def _authorization_map(business_spec: dict[str, Any] | None) -> dict[str, str]:
+    return {
+        item["authorization_id"]: str(item.get("expected_permission"))
+        for item in spec_items(business_spec, "business_spec")
+        if isinstance(item.get("authorization_id"), str)
+    }
+
+
+def _spec_approved(business_spec: dict[str, Any] | None) -> bool:
+    approval = (business_spec or {}).get("approval")
+    return isinstance(approval, dict) and approval.get("status") == "approved"
+
+
+def _check_metadata(rep: Report, metadata: dict[str, Any], run_dir_name: str, manifest: Any) -> None:
+    if metadata.get("run_id") != run_dir_name:
+        rep.error("METADATA_RUN_ID_MISMATCH", "metadata.json.run_id", f"{metadata.get('run_id')!r} != {run_dir_name!r}")
+    if not isinstance(metadata.get("dirty"), bool):
+        rep.error("METADATA_DIRTY_INVALID", "metadata.json.dirty", "dirty 必须是布尔值")
+    if metadata.get("code_commit") is None and metadata.get("source_archive_ref") is None:
+        rep.error(
+            "METADATA_PROVENANCE_MISSING",
+            "metadata.json",
+            "code_commit 为 null 时 source_archive_ref 必须引用可校验源码归档（08 §9.3）",
+        )
+    os_info = metadata.get("os_info")
+    if not isinstance(os_info, dict):
+        rep.error("METADATA_OS_INFO_INVALID", "metadata.json.os_info", "os_info 必须是对象")
+    summary = metadata.get("collection_summary")
+    if not isinstance(summary, dict):
+        rep.error("METADATA_COLLECTION_INVALID", "metadata.json.collection_summary", "collection_summary 必须是对象")
+    else:
+        for key in ("event_count", "lost_count", "uncorrelated_count"):
+            value = summary.get(key)
+            if value is not None and (not is_int(value) or value < 0):
+                rep.error("METADATA_COLLECTION_INVALID", f"metadata.json.collection_summary.{key}", "必须是非负整数或 null")
+    target = metadata.get("target")
+    if not isinstance(target, dict):
+        rep.error("METADATA_TARGET_INVALID", "metadata.json.target", "target 必须是 TargetSpec 对象")
+    if isinstance(manifest, dict) and metadata.get("spec_refs") != manifest.get("spec_refs"):
+        rep.error("SPEC_REFS_INCONSISTENT", "metadata.json.spec_refs", "metadata 与 manifest 的 spec_refs 必须一致")
+
+
+def _check_resource_id(rep: Report, resource_id: Any, locator: str, specs: dict[str, Any]) -> None:
+    ids = {
+        str(item.get("resource_id"))
+        for item in spec_items(specs.get("resource_catalog"), "resource_catalog")
+        if item.get("resource_id")
+    }
+    if ids and resource_id not in ids:
+        rep.error("RESOURCE_UNKNOWN", locator, f"{resource_id!r} 不在 ResourceCatalog {sorted(ids)} 内")
+
+
+def _check_metadata_checks(rep: Report, entry: dict[str, Any], locator: str) -> None:
+    checks = entry.get("metadata_checks")
+    if checks is None:
+        return
+    if not isinstance(checks, list):
+        rep.error("TYPE_INVALID", f"{locator}.metadata_checks", "metadata_checks 必须是数组")
+        return
+    for idx, item in enumerate(checks):
+        loc = f"{locator}.metadata_checks[{idx}]"
+        if not isinstance(item, dict):
+            rep.error("TYPE_INVALID", loc, "条目必须是对象")
+            continue
+        for key in ("name", "status", "actual_value"):
+            if key not in item:
+                rep.error("FIELD_MISSING", f"{loc}.{key}", f"metadata_check 缺少 {key}")
+        _enum(rep, item.get("status"), {"passed", "failed", "not_checked"}, f"{loc}.status", "status")
+
+
+def _differs(left: dict[str, dict[str, Any]], right: dict[str, dict[str, Any]]) -> bool:
+    if set(left) != set(right):
+        return True
+    for path in left:
+        a, b = left[path], right[path]
+        for key in ("exists", "content_sha256", "type"):
+            if a.get(key) != b.get(key):
+                return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# dataset
+# ---------------------------------------------------------------------------
+
+
 def validate_dataset(dataset_dir: Path, report: Report | None = None, deep: bool = True) -> Report:
-    """校验一个 processed dataset：引用完整、划分无泄漏、copied runs 可校验。"""
     rep = report or Report(str(dataset_dir), "dataset")
     if not dataset_dir.is_dir():
         rep.error("DATASET_DIR_MISSING", str(dataset_dir), "dataset 目录不存在")
         return rep
 
-    for name in ("dataset.json", "splits.json", "quality_report.json"):
+    for name in ("dataset.json", "splits.json", "quality_report.json", "learning-view.json", "evaluation-view.json"):
         if not (dataset_dir / name).is_file():
             rep.error("FILE_MISSING", name, f"缺少 {name}")
-    if not (dataset_dir / "runs").is_dir():
-        rep.error("FILE_MISSING", "runs/", "缺少 runs/ 目录（未交付原始 run 载荷）")
+    for name in ("runs", "specs", "normalized"):
+        if not (dataset_dir / name).is_dir():
+            rep.error("FILE_MISSING", f"{name}/", f"缺少 {name}/ 目录")
 
     if (dataset_dir / CHECKSUMS_FILE).is_file():
-        for finding in verify_checksums(
-            dataset_dir,
-            [n for n in ("dataset.json", "splits.json", "quality_report.json") if (dataset_dir / n).is_file()],
-        ):
+        for finding in verify_checksums(dataset_dir):
+            if finding.code == "CHECKSUM_NOT_COVERED":
+                continue
             rep.findings.append(finding)
-    rep.check("dataset_checksums", "passed" if not _has_code(rep, "CHECKSUM_") else "failed")
+        entries, _ = parse_checksums_file(dataset_dir / CHECKSUMS_FILE)
+        for rel in sorted(set(iter_package_files(dataset_dir)) - set(entries)):
+            rep.error("CHECKSUM_NOT_COVERED", rel, f"载荷 {rel} 未被校验和覆盖")
+        rep.check("checksums", "passed" if not rep.has_code("CHECKSUM_") else "failed")
+    else:
+        rep.check("checksums", "failed", "缺少 checksums.sha256")
 
     dataset = read_json_file(dataset_dir / "dataset.json", rep, "dataset.json")
     splits = read_json_file(dataset_dir / "splits.json", rep, "splits.json")
+    learning = read_json_file(dataset_dir / "learning-view.json", rep, "learning-view.json")
+    evaluation = read_json_file(dataset_dir / "evaluation-view.json", rep, "evaluation-view.json")
+    quality = read_json_file(dataset_dir / "quality_report.json", rep, "quality_report.json")
 
-    run_entries: dict[str, dict[str, Any]] = {}
+    run_refs: dict[str, dict[str, Any]] = {}
     if isinstance(dataset, dict):
-        rep.gap(
-            "DATASET_JSON_SHAPE",
-            "08 §4 只列出 dataset.json 的用途，未冻结字段；F 初稿按 {dataset_id, runs:[{run_id,...}], exclusions:[{run_id, reason}]} 读取",
-            needs="在 08 §4 冻结 dataset.json 与 splits.json 的字段",
-        )
-        raw_runs = dataset.get("runs") or []
-        if not isinstance(raw_runs, list):
-            rep.error("TYPE_INVALID", "dataset.json.runs", "runs 必须是列表")
-            raw_runs = []
-        for entry in raw_runs:
-            if isinstance(entry, str):
-                run_entries[entry] = {"run_id": entry}
-            elif isinstance(entry, dict) and isinstance(entry.get("run_id"), str):
-                run_entries[entry["run_id"]] = entry
-            else:
-                rep.error("DATASET_RUN_ENTRY_INVALID", "dataset.json.runs", f"无法识别的 run 引用：{entry!r}")
+        _require_fields(rep, dataset, DATASET_FIELDS, "dataset.json", "dataset")
+        if dataset.get("schema_version") not in (None, SCHEMA_VERSION):
+            rep.error("SCHEMA_VERSION_UNSUPPORTED", "dataset.json.schema_version", f"{dataset.get('schema_version')!r}")
+        _check_local_ref(rep, dataset.get("quality_report_ref"), dataset_dir, "dataset.json.quality_report_ref")
+        _check_local_ref(rep, dataset.get("split_ref"), dataset_dir, "dataset.json.split_ref")
+        refs = dataset.get("run_refs")
+        if not isinstance(refs, list):
+            rep.error("TYPE_INVALID", "dataset.json.run_refs", "run_refs 必须是数组")
+            refs = []
+        for idx, ref in enumerate(refs):
+            loc = f"dataset.json.run_refs[{idx}]"
+            if not isinstance(ref, dict):
+                rep.error("TYPE_INVALID", loc, "run_ref 必须是对象")
+                continue
+            _require_fields(rep, ref, RUN_REF_FIELDS, loc, "run_ref")
+            run_id = ref.get("run_id")
+            if not isinstance(run_id, str) or not run_id:
+                rep.error("RUN_REF_INVALID", f"{loc}.run_id", "run_id 必须是非空字符串")
+                continue
+            run_refs[run_id] = ref
+            _enum(rep, ref.get("label"), LABELS, f"{loc}.label", "label")
+            if ref.get("path") != f"runs/{run_id}":
+                rep.warn("RUN_REF_PATH_UNEXPECTED", f"{loc}.path", f"约定为 runs/<run_id>，实际 {ref.get('path')!r}")
+            sums = dataset_dir / "runs" / run_id / CHECKSUMS_FILE
+            if not sums.is_file():
+                rep.error("RUN_PAYLOAD_MISSING", f"runs/{run_id}", "dataset 声明了该 run 但未交付载荷")
+            elif is_hex64(ref.get("sha256")) and sha256_file(sums) != ref.get("sha256"):
+                rep.error("RUN_REF_HASH_MISMATCH", f"{loc}.sha256", "run 载荷 checksums 字节与 run_ref.sha256 不一致")
+            if deep:
+                sub = validate_run(dataset_dir / "runs" / run_id)
+                if sub.errors:
+                    codes = sorted({f.code for f in sub.errors})
+                    rep.error("RUN_PACKAGE_INVALID", f"runs/{run_id}", f"载荷自身质检未通过：{codes}")
+                for gap in sub.contract_gaps:
+                    rep.gap(gap["code"], gap["message"], gap.get("owner", ""), gap.get("needs", ""))
+                for item in sub.unverified:
+                    rep.unverified_item(item["code"], item["message"], item.get("owner", ""))
+    rep.check("dataset_json", "passed" if isinstance(dataset, dict) and not rep.has_code(("DATASET_", "RUN_REF")) else "failed")
 
-    for run_id in sorted(run_entries):
-        run_path = dataset_dir / "runs" / run_id
-        if not run_path.is_dir():
-            rep.error("RUN_PAYLOAD_MISSING", f"runs/{run_id}", "dataset 声明了该 run 但未交付载荷")
-            continue
-        if not (run_path / CHECKSUMS_FILE).is_file():
-            rep.error("RUN_CHECKSUM_MISSING", f"runs/{run_id}/{CHECKSUMS_FILE}", "载荷缺少 checksums.sha256")
-        if deep:
-            sub = validate_run(run_path)
-            if sub.errors:
-                codes = sorted({f.code for f in sub.errors})
-                rep.error(
-                    "RUN_PACKAGE_INVALID",
-                    f"runs/{run_id}",
-                    f"载荷自身质检未通过：{codes}",
-                )
-
-    # --- 划分检查：不重叠、不未知、train 只 normal、family 不跨集 -------
     if isinstance(splits, dict):
-        rep.gap(
-            "SPLITS_SHAPE",
-            "08 §4 只要求 splits.json 给出 train/validation/test 的 run_id 清单；F 初稿按同名三个键读取",
-            needs="确认 splits.json 键名与是否记录 split_unit/seed/frozen",
-        )
+        _require_fields(rep, splits, SPLITS_FIELDS, "splits.json", "splits")
         occurrences: dict[str, list[str]] = {}
-        for split_name in ("train", "validation", "test"):
-            ids = splits.get(split_name) or []
+        for split_name in ("train", "validation", "test", "development"):
+            ids = splits.get(split_name)
             if not isinstance(ids, list):
-                rep.error("TYPE_INVALID", f"splits.json.{split_name}", "必须是 run_id 列表")
+                rep.error("TYPE_INVALID", f"splits.json.{split_name}", "必须是 run_id 数组")
                 continue
             for run_id in ids:
                 if not isinstance(run_id, str):
                     rep.error("TYPE_INVALID", f"splits.json.{split_name}", f"非法 run_id：{run_id!r}")
                     continue
                 occurrences.setdefault(run_id, []).append(split_name)
-                if run_id not in run_entries:
-                    rep.error(
-                        "SPLIT_UNKNOWN_RUN",
-                        f"splits.json.{split_name}",
-                        f"run {run_id} 未在 dataset.json 中登记",
-                    )
-
+                if run_id not in run_refs:
+                    rep.error("SPLIT_UNKNOWN_RUN", f"splits.json.{split_name}", f"{run_id} 未在 dataset.json 登记")
         for run_id, names in sorted(occurrences.items()):
             if len(names) > 1:
-                rep.error(
-                    "SPLIT_OVERLAP",
-                    f"splits.json:{run_id}",
-                    f"run {run_id} 同时出现在 {names}（事件级泄漏）",
-                )
+                rep.error("SPLIT_OVERLAP", f"splits.json:{run_id}", f"{run_id} 同时出现在 {names}")
+        for finding in _grouping_leaks(dataset_dir, run_refs, occurrences):
+            rep.findings.append(finding)
+        for run_id, names in occurrences.items():
+            ref = run_refs.get(run_id, {})
+            if "train" in names and ref.get("label") != "normal":
+                rep.error("SPLIT_TRAIN_NOT_NORMAL", f"splits.json.train:{run_id}", f"train 只允许 normal，label={ref.get('label')!r}")
+        rep.check("splits", "passed" if not rep.has_code(("SPLIT_", "GROUP_")) else "failed", f"{len(occurrences)} 个 run")
+    else:
+        rep.check("splits", "failed")
 
-        family_splits: dict[str, set[str]] = {}
-        manifest_cache: dict[str, dict[str, Any]] = {}
-        for run_id, names in sorted(occurrences.items()):
-            if run_id not in manifest_cache:
-                manifest_path = dataset_dir / "runs" / run_id / "manifest.json"
-                manifest = read_json_file(manifest_path, rep, f"runs/{run_id}/manifest.json")
-                manifest_cache[run_id] = manifest if isinstance(manifest, dict) else {}
-            manifest = manifest_cache[run_id]
-            label = manifest.get("label")
-            family = manifest.get("family_id")
-            for split_name in names:
-                if split_name == "train" and label != "normal":
-                    rep.error(
-                        "SPLIT_TRAIN_NOT_NORMAL",
-                        f"splits.json.train:{run_id}",
-                        f"train 只允许 normal，该 run 的 label={label!r}",
-                    )
-                if isinstance(family, str) and family:
-                    family_splits.setdefault(family, set()).add(split_name)
-
-        for family, names in sorted(family_splits.items()):
-            if len(names) > 1:
-                rep.error(
-                    "SPLIT_FAMILY_LEAK",
-                    f"splits.json:{family}",
-                    f"family {family} 同时出现在 {sorted(names)}；必须整族同集，否则同源事件泄漏到测试集",
-                )
-
-        excluded = {e.get("run_id") for e in (dataset.get("exclusions") or []) if isinstance(e, dict)}
-        unassigned = sorted(set(run_entries) - set(occurrences) - excluded)
-        if unassigned:
-            rep.warn(
-                "SPLIT_UNASSIGNED",
-                "splits.json",
-                f"{len(unassigned)} 个 run 既未划分也未登记排除原因：{unassigned[:5]}",
-            )
-        rep.check(
-            "splits",
-            "passed" if not _has_code(rep, ("SPLIT_", "SCHEMA_")) else "failed",
-            f"train {len(splits.get('train') or [])} / validation {len(splits.get('validation') or [])} / test {len(splits.get('test') or [])}",
-        )
+    _check_learning_view(rep, dataset_dir, learning, splits, run_refs)
+    _check_evaluation_view(rep, dataset_dir, evaluation, splits, run_refs)
+    _check_quality_report(rep, quality)
+    _check_normalized(rep, dataset_dir, run_refs)
 
     rep.unverified_item(
         "SCHEMA_VALIDATOR_NOT_WIRED",
-        "B 的 Dataset.validate 尚未发布；dataset 结构校验待 B 在 G0 交付后并列写入",
+        "B 的 Dataset.validate 尚未发布；本报告为 F 的业务语义检查",
         owner="B",
     )
     return rep
 
 
-# ---------------------------------------------------------------------------
-# 内部检查
-# ---------------------------------------------------------------------------
-
-
-def _has_code(rep: Report, prefixes: str | tuple[str, ...]) -> bool:
-    if isinstance(prefixes, str):
-        prefixes = (prefixes,)
-    return any(f.code.startswith(prefixes) for f in rep.findings)
-
-
-def _check_result_errno(rep: Report, loc: str, ev: dict[str, Any]) -> None:
-    """success 不能带非零 errno；failed 应带 errno；unknown 不约束。"""
-    result = ev.get("result")
-    errno = ev.get("errno")
-    if result == "success" and isinstance(errno, int) and not isinstance(errno, bool) and errno != 0:
-        rep.error(
-            "RESULT_ERRNO_CONFLICT",
-            f"{loc}.errno",
-            f"result=success 却带 errno={errno}；LSM allow 不等于 syscall 成功，两者不能混写",
-        )
-    if result == "failed" and (errno is None or errno == 0):
-        rep.warn(
-            "FAILED_WITHOUT_ERRNO",
-            f"{loc}.errno",
-            "result=failed 但没有非零 errno；失败尝试必须保留可核对的错误号",
-        )
-
-
-def _check_manifest_operations(rep: Report, manifest: dict[str, Any]) -> set[str]:
-    operations = manifest.get("operations")
-    ids: set[str] = set()
-    if not isinstance(operations, list):
-        rep.error("TYPE_INVALID", "manifest.json.operations", "operations 必须是列表")
-        return ids
-    for idx, item in enumerate(operations):
-        loc = f"manifest.json.operations[{idx}]"
-        if not isinstance(item, dict):
-            rep.error("TYPE_INVALID", loc, "操作项必须是对象")
-            continue
-        oid = item.get("operation_id")
-        if not isinstance(oid, str) or not oid:
-            rep.error("FIELD_MISSING", f"{loc}.operation_id", "操作项缺少 operation_id")
-            continue
-        if oid in ids:
-            rep.error("OPERATION_ID_DUP", f"{loc}.operation_id", f"operation_id 重复：{oid}")
-        ids.add(oid)
-        op = item.get("operation")
-        if op is not None and op not in OPERATIONS:
-            rep.error("ENUM_INVALID", f"{loc}.operation", f"operation={op!r} 不在契约枚举内")
-    if not ids:
-        rep.error("OPERATIONS_EMPTY", "manifest.json.operations", "场景未声明任何操作")
-    return ids
-
-
-def _check_expected_outcomes(rep: Report, manifest: dict[str, Any], ids: set[str]) -> None:
-    rep.gap(
-        "EXPECTED_OUTCOME_SHAPE",
-        "08 §3 只约束 expected_outcomes[i].operation_id，未规定期望值字段名与取值；F 初稿按 'expected' 读取 allow/deny/unsupported",
-        needs="在 08 §3 冻结 expected_outcomes 条目的期望值字段与取值集合",
-    )
-    expected = manifest.get("expected_outcomes")
-    label = manifest.get("label")
-    if not isinstance(expected, list):
-        rep.error("TYPE_INVALID", "manifest.json.expected_outcomes", "expected_outcomes 必须是列表")
+def _check_local_ref(rep: Report, ref: Any, root: Path, locator: str) -> None:
+    if not isinstance(ref, dict):
+        rep.error("LOCAL_REF_INVALID", locator, "必须是 {id,version,path,sha256} 引用")
         return
-    if not expected:
-        if label in ("violation", "boundary", "recovery"):
-            rep.error(
-                "TRUTH_MISSING",
-                "manifest.json.expected_outcomes",
-                f"{label} 场景必须给出预设职责真值；不能用 Guard 的 verdict 回填真值",
+    validate_ref(ref, root, locator, rep)
+
+
+def _grouping_leaks(dataset_dir: Path, run_refs: dict[str, dict[str, Any]], occurrences: dict[str, list[str]]) -> list[Any]:
+    from _common import Finding
+
+    findings: list[Any] = []
+    groups: dict[str, set[str]] = {}
+    for run_id, names in occurrences.items():
+        ref = run_refs.get(run_id, {})
+        for split_name in names:
+            family = ref.get("family_id")
+            comparison = ref.get("comparison_id")
+            if isinstance(family, str) and family:
+                groups.setdefault(f"family:{family}", set()).add(split_name)
+            if isinstance(comparison, str) and comparison:
+                groups.setdefault(f"comparison:{comparison}", set()).add(split_name)
+            metadata = dataset_dir / "runs" / run_id / "metadata.json"
+            if metadata.is_file():
+                try:
+                    payload = json.loads(metadata.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    payload = {}
+                for item in payload.get("input_refs") or []:
+                    if isinstance(item, dict) and isinstance(item.get("id"), str):
+                        groups.setdefault(f"input:{item['id']}", set()).add(split_name)
+    for key, names in sorted(groups.items()):
+        if len(names) > 1:
+            findings.append(
+                Finding(
+                    "GROUP_SPLIT_LEAK",
+                    "error",
+                    f"splits.json:{key}",
+                    f"{key} 同时出现在 {sorted(names)}；同源/配对/派生 run 必须整组同 split",
+                )
             )
-        else:
-            rep.warn(
-                "TRUTH_MISSING",
-                "manifest.json.expected_outcomes",
-                "normal 场景没有预设期望结果，正常误拒率将无法计算",
-            )
+    return findings
+
+
+def _check_learning_view(rep: Report, dataset_dir: Path, view: Any, splits: Any, run_refs: dict[str, dict[str, Any]]) -> None:
+    if not isinstance(view, dict):
+        rep.check("learning_view", "failed")
         return
-    seen: set[str] = set()
-    for idx, item in enumerate(expected):
-        loc = f"manifest.json.expected_outcomes[{idx}]"
-        if not isinstance(item, dict):
-            rep.error("TYPE_INVALID", loc, "期望结果项必须是对象")
-            continue
-        oid = item.get("operation_id")
-        if oid not in ids:
-            rep.warn("EXPECTED_UNKNOWN_OPERATION", loc, f"expected_outcomes 引用了未声明的操作 {oid!r}")
-        if isinstance(oid, str):
-            if oid in seen:
-                rep.error("EXPECTED_DUP", f"{loc}.operation_id", f"同一操作出现多条期望：{oid}")
-            seen.add(oid)
-        if "expected" not in item:
-            rep.warn(
-                "EXPECTED_VALUE_MISSING",
-                loc,
-                "该操作没有期望值；真值缺失会使相应指标分母不完整",
-            )
+    _require_fields(rep, view, LEARNING_VIEW_FIELDS, "learning-view.json", "learning view")
+    if view.get("view_kind") != "learning":
+        rep.error("VIEW_KIND_INVALID", "learning-view.json.view_kind", f"{view.get('view_kind')!r} != 'learning'")
+    for key in ("subject_catalog_ref", "resource_catalog_ref", "constraints_ref", "split_ref"):
+        _check_local_ref(rep, view.get(key), dataset_dir, f"learning-view.json.{key}")
+    train_ids = set(view.get("train_runs") or [])
+    validation_ids = set(view.get("validation_runs") or [])
+    test_ids = set((splits or {}).get("test") or [])
+    leaked = sorted((train_ids | validation_ids) & test_ids)
+    if leaked:
+        rep.error("LEARNING_VIEW_LEAK", "learning-view.json", f"学习视图包含 test run：{leaked}")
+    allowed = set((splits or {}).get("train") or []) | set((splits or {}).get("validation") or [])
+    for run_id in sorted(train_ids | validation_ids):
+        if run_id not in run_refs:
+            rep.error("VIEW_UNKNOWN_RUN", "learning-view.json", f"{run_id} 未登记")
+        elif run_id not in allowed:
+            rep.error("VIEW_SPLIT_MISMATCH", "learning-view.json", f"{run_id} 不在 splits 的 train/validation 内")
+    normalized = view.get("normalized_refs")
+    if not isinstance(normalized, list) or not normalized:
+        rep.error("VIEW_NORMALIZED_MISSING", "learning-view.json.normalized_refs", "必须引用规范化载荷")
+    else:
+        for idx, ref in enumerate(normalized):
+            _check_local_ref(rep, ref, dataset_dir, f"learning-view.json.normalized_refs[{idx}]")
+    rep.check("learning_view", "passed" if not rep.has_code(("VIEW_", "LEARNING_VIEW")) else "failed")
 
 
-def _changed_paths(initial: dict[str, dict[str, Any]], final: dict[str, dict[str, Any]]) -> set[str]:
-    changed: set[str] = set()
-    for path, entry in final.items():
-        before = initial.get(path)
-        if before is None:
-            changed.add(path)
+def _check_evaluation_view(rep: Report, dataset_dir: Path, view: Any, splits: Any, run_refs: dict[str, dict[str, Any]]) -> None:
+    if not isinstance(view, dict):
+        rep.check("evaluation_view", "failed")
+        return
+    _require_fields(rep, view, EVALUATION_VIEW_FIELDS, "evaluation-view.json", "evaluation view")
+    if view.get("view_kind") != "evaluation":
+        rep.error("VIEW_KIND_INVALID", "evaluation-view.json.view_kind", f"{view.get('view_kind')!r} != 'evaluation'")
+    for key in ("inventory_ref", "business_spec_ref", "split_ref"):
+        _check_local_ref(rep, view.get(key), dataset_dir, f"evaluation-view.json.{key}")
+    test_ids = set(view.get("test_runs") or [])
+    dev_ids = set(view.get("development_runs") or [])
+    if test_ids & dev_ids:
+        rep.error("VIEW_RUN_CONFLICT", "evaluation-view.json", "test_runs 与 development_runs 不能重叠")
+    train_ids = set((splits or {}).get("train") or [])
+    if (test_ids | dev_ids) & train_ids:
+        rep.error("LEARNING_VIEW_LEAK", "evaluation-view.json", "评测视图包含 train run")
+    for run_id in sorted(test_ids | dev_ids):
+        if run_id not in run_refs:
+            rep.error("VIEW_UNKNOWN_RUN", "evaluation-view.json", f"{run_id} 未登记")
+    rep.check("evaluation_view", "passed" if not rep.has_code(("VIEW_", "LEARNING_VIEW")) else "failed")
+
+
+def _check_quality_report(rep: Report, quality: Any) -> None:
+    if not isinstance(quality, dict):
+        rep.check("quality_report", "failed")
+        return
+    _require_fields(rep, quality, QUALITY_REPORT_FIELDS, "quality_report.json", "quality report")
+    checks = quality.get("checks")
+    if not isinstance(checks, list):
+        rep.error("TYPE_INVALID", "quality_report.json.checks", "checks 必须是数组")
+    else:
+        for idx, item in enumerate(checks):
+            loc = f"quality_report.json.checks[{idx}]"
+            if not isinstance(item, dict):
+                rep.error("TYPE_INVALID", loc, "必须是对象")
+                continue
+            for key in ("check_id", "status", "details"):
+                if key not in item:
+                    rep.error("FIELD_MISSING", f"{loc}.{key}", f"缺少 {key}")
+            _enum(rep, item.get("status"), {"passed", "failed", "not_checked"}, f"{loc}.status", "status")
+    if not isinstance(quality.get("run_admission"), list):
+        rep.error("TYPE_INVALID", "quality_report.json.run_admission", "run_admission 必须是数组")
+    rep.check("quality_report", "passed" if not rep.has_code("QUALITY_") else "failed")
+
+
+def _check_normalized(rep: Report, dataset_dir: Path, run_refs: dict[str, dict[str, Any]]) -> None:
+    total = 0
+    for run_id in sorted(run_refs):
+        path = dataset_dir / "normalized" / run_id / "events.jsonl"
+        if not path.is_file():
+            rep.error("NORMALIZED_MISSING", f"normalized/{run_id}/events.jsonl", "缺少派生视图")
             continue
-        h_final = entry_content_hash(entry)
-        h_init = entry_content_hash(before)
-        if h_final and h_init and h_final != h_init:
-            changed.add(path)
-        elif entry_business_seq(entry) != entry_business_seq(before):
-            changed.add(path)
-    changed |= set(initial) - set(final)
-    return changed
+        for lineno, item in iter_jsonl(path, rep, f"normalized/{run_id}/events.jsonl"):
+            total += 1
+            loc = f"normalized/{run_id}/events.jsonl:{lineno}"
+            _require_fields(rep, item, NORMALIZED_EVENT_FIELDS, loc, "NormalizedEvent")
+            _enum(rep, item.get("normalization_status"), NORMALIZATION_STATUS, f"{loc}.normalization_status", "normalization_status")
+            refs = item.get("source_event_refs")
+            if not isinstance(refs, list) or not refs:
+                rep.error("SOURCE_REF_MISSING", f"{loc}.source_event_refs", "必须非空")
+            else:
+                for idx, ref in enumerate(refs):
+                    for key in ("run_id", "event_id", "path", "line", "sha256"):
+                        if key not in ref:
+                            rep.error("SOURCE_REF_INVALID", f"{loc}.source_event_refs[{idx}].{key}", f"缺少 {key}")
+            if item.get("learning_eligible") is True and item.get("normalization_status") != "usable":
+                rep.error("LEARNING_ELIGIBLE_INCONSISTENT", loc, "learning_eligible=true 要求 usable")
+    rep.check("normalized", "passed" if total and not rep.has_code(("NORMALIZED_", "SOURCE_REF")) else "failed", f"{total} 条")
+
+
+# ---------------------------------------------------------------------------
+# G1 准入（12 §7 九项）
+# ---------------------------------------------------------------------------
+
+
+GATE_ITEMS: tuple[tuple[str, str], ...] = (
+    ("structure_version", "结构与版本"),
+    ("integrity", "完整性"),
+    ("subject_resource", "主体与资源"),
+    ("operation_semantics", "操作语义"),
+    ("authorization_truth", "授权真值"),
+    ("learning_admission", "学习准入"),
+    ("splits", "切分"),
+    ("authenticity", "真实性"),
+    ("recovery", "恢复"),
+)
+
+_GATE_CODES = {
+    "structure_version": {"SCHEMA_VERSION_UNSUPPORTED", "FIELD_MISSING", "ENUM_INVALID", "TYPE_INVALID", "RUN_PACKAGE_INVALID", "METADATA_"},
+    "integrity": {"CHECKSUM_MISMATCH", "CHECKSUM_NOT_COVERED", "CHECKSUM_ENTRY_MISSING_FILE", "SPEC_REF_HASH_MISMATCH", "SPEC_REF_FILE_MISSING"},
+    "subject_resource": {"SPEC_REF_MISSING", "RESOURCE_UNKNOWN", "RELATIVE_PATH_INVALID", "RELATIVE_PATH_CROSS_ROOT", "METADATA_TARGET_INVALID"},
+    "operation_semantics": {"TARGET_PATH_MISSING", "TARGET_PATH_UNEXPECTED", "RESULT_ERRNO_CONFLICT", "OUTCOME_DUP", "OUTCOME_EMPTY", "OUTCOME_FIELD_MISSING"},
+    "authorization_truth": {"BASIS_REF_MISSING", "BASIS_AUTH_UNKNOWN", "BASIS_REF_INVALID"},
+    "learning_admission": {"LEARNING_ELIGIBLE_INCONSISTENT", "NORMALIZED_MISSING", "SPLIT_TRAIN_NOT_NORMAL"},
+    "splits": {"SPLIT_OVERLAP", "SPLIT_UNKNOWN_RUN", "GROUP_SPLIT_LEAK", "LEARNING_VIEW_LEAK", "VIEW_SPLIT_MISMATCH"},
+    "recovery": {"RECOVERY_NO_CHANGE", "DAMAGE_FILES_MISSING"},
+}
+
+
+def gate(dataset_dir: Path, deep: bool = True) -> Report:
+    """12 §7：九项准入做成一张表，任一 error 即不准入。"""
+    rep = Report(str(dataset_dir), "gate")
+    base = validate_dataset(dataset_dir, deep=deep)
+    rep.findings.extend(base.findings)
+    for gap in base.contract_gaps:
+        rep.gap(gap["code"], gap["message"], gap.get("owner", ""), gap.get("needs", ""))
+    for item in base.unverified:
+        rep.unverified_item(item["code"], item["message"], item.get("owner", ""))
+
+    codes = {f.code for f in rep.errors}
+
+    def status_for(key: str) -> str:
+        hit = {code for code in codes if any(code == want or (want.endswith("_") and code.startswith(want)) for want in _GATE_CODES[key])}
+        if hit:
+            return "failed"
+        if key == "authenticity":
+            return "failed" if _mixed_evidence(dataset_dir) else "passed"
+        return "passed"
+
+    # 未接入项只降级它真正影响的那一项，不整体降级
+    downgrade = {
+        "structure_version": {"SCHEMA_VALIDATOR_NOT_WIRED"},
+        "authorization_truth": {"BUSINESS_SPEC_NOT_APPROVED"},
+        "recovery": {"RECOVERY_REPORT_ABSENT"},
+    }
+    unverified_codes = {u["code"] for u in rep.unverified}
+    for key, title in GATE_ITEMS:
+        status = status_for(key)
+        if status == "passed" and unverified_codes & downgrade.get(key, set()):
+            status = "not_checked"
+        rep.check(key, status, title)
+    return rep
+
+
+def _mixed_evidence(dataset_dir: Path) -> bool:
+    kinds: set[str] = set()
+    for rel in iter_package_files(dataset_dir):
+        if not rel.endswith("/events.jsonl") or rel.startswith("normalized/"):
+            continue
+        try:
+            with (dataset_dir / rel).open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(item.get("evidence_kind"), str):
+                        kinds.add(item["evidence_kind"])
+                    break
+        except OSError:
+            continue
+    return len(kinds) > 1
 
 
 # ---------------------------------------------------------------------------
@@ -627,22 +855,25 @@ def _print_summary(rep: Report, out: Path | None) -> None:
         f"  error={counts['error']} warning={counts['warning']} "
         f"not_checked={counts['not_checked']} contract_gap={counts['contract_gap']}"
     )
+    for check in rep.checks:
+        print(f"  check    {check['status']:<11} {check['name']:<24} {check['detail']}")
     for finding in rep.findings[:20]:
         print(f"  - {finding.severity:<7} {finding.code:<28} {finding.locator}: {finding.message}")
     if len(rep.findings) > 20:
         print(f"  ... 其余 {len(rep.findings) - 20} 条见报告")
-    for gap in rep.contract_gaps:
-        print(f"  ~ gap     {gap['code']}: {gap['message']}")
+    for item in rep.unverified:
+        print(f"  ~ unverified {item['code']}: {item['message']}")
     if out:
         print(f"  report -> {out}")
 
 
 def main(argv: list[str] | None = None) -> int:
     enable_utf8_stdio()
-    parser = argparse.ArgumentParser(description="GateGuard run/dataset 包质检（任务 F）")
+    parser = argparse.ArgumentParser(description="GateGuard 数据质检与 G1 准入（任务 F）")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--run", type=Path, help="单个 run 包目录")
     group.add_argument("--dataset", type=Path, help="processed dataset 目录")
+    group.add_argument("--gate", type=Path, help="按 12 §7 九项给出 G1 准入结论")
     parser.add_argument("--out", type=Path, help="把 JSON 报告写到该路径")
     parser.add_argument("--strict", action="store_true", help="把 warning 也视为失败")
     parser.add_argument("--no-deep", action="store_true", help="dataset 模式不逐个校验载荷")
@@ -650,14 +881,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.run:
         rep = validate_run(args.run)
-    else:
+    elif args.dataset:
         rep = validate_dataset(args.dataset, deep=not args.no_deep)
+    else:
+        rep = gate(args.gate, deep=not args.no_deep)
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(
-            json.dumps(rep.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        args.out.write_text(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _print_summary(rep, args.out)
 
     failed = bool(rep.errors) or (args.strict and bool(rep.warnings))
