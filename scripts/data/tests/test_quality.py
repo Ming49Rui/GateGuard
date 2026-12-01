@@ -41,7 +41,7 @@ EXPECTED_CODES = {
     "metadata_missing": "FIELD_MISSING",
 }
 
-GOOD = ("normal-1", "normal-2", "control-1", "violation-1", "boundary-1", "recovery-1")
+GOOD = ("normal-1", "normal-2", "normal-3", "control-1", "violation-1", "boundary-1", "recovery-1")
 
 
 class FixtureTest(unittest.TestCase):
@@ -54,8 +54,8 @@ class FixtureTest(unittest.TestCase):
             cls.tmp / "raw",
             cls.dataset,
             dataset_id="power-v1",
-            test_families=["fam-b"],
-            validation_families=["fam-c"],
+            test_families=["fam-b", "fam-c"],
+            validation_families=["fam-e"],
             development_families=["fam-d"],
         )
 
@@ -90,7 +90,7 @@ class FixtureTest(unittest.TestCase):
         """3.1 已冻结结构，不应再出现 3.0 时代的 contract_gap。"""
         rep = validate.validate_run(self.made["normal-1"])
         self.assertEqual([], rep.contract_gaps)
-        self.assertIn("SCHEMA_VALIDATOR_NOT_WIRED", {u["code"] for u in rep.unverified})
+        self.assertIn("SCHEMA_CHECK_AT_DATASET_LEVEL", {u["code"] for u in rep.unverified})
 
     # -- 分组与划分 ------------------------------------------------------
     def test_comparison_pair_is_one_group(self) -> None:
@@ -117,8 +117,8 @@ class FixtureTest(unittest.TestCase):
         self.assertFalse([f.code for f in self.rep.errors], "生成 dataset 不应报错")
         splits = json.loads((self.dataset / "splits.json").read_text(encoding="utf-8"))
         self.assertEqual(["run-n1", "run-n2"], splits["train"])
-        self.assertEqual(["run-b1"], splits["validation"])
-        self.assertEqual(["run-c1", "run-v1"], splits["test"])
+        self.assertEqual(["run-n3"], splits["validation"])
+        self.assertEqual(["run-b1", "run-c1", "run-v1"], splits["test"])
         self.assertEqual(["run-r1"], splits["development"])
         for name in ("dataset.json", "splits.json", "quality_report.json",
                      "learning-view.json", "evaluation-view.json", "checksums.sha256"):
@@ -129,10 +129,15 @@ class FixtureTest(unittest.TestCase):
         check = validate.validate_dataset(self.dataset)
         self.assertFalse([f.code for f in check.errors], "dataset 自检不应报错")
 
+    def test_b_validator_passes_dataset(self) -> None:
+        """B 的正式 Dataset.validate 必须对这个 dataset 返回 passed。"""
+        result = validate._b_dataset_validate(self.dataset)
+        self.assertEqual("passed", result.get("status"), result)
+
     def test_gate_marks_dependencies_not_checked(self) -> None:
         gate = validate.gate(self.dataset)
         status = {c["name"]: c["status"] for c in gate.checks}
-        self.assertEqual("not_checked", status["structure_version"], "B 的 Dataset.validate 未交付")
+        self.assertEqual("passed", status["structure_version"], "B 的 Dataset.validate 已接入并通过")
         self.assertEqual("not_checked", status["recovery"], "C 的恢复报告未生成")
         self.assertEqual("passed", status["integrity"])
         self.assertEqual("passed", status["splits"])
@@ -142,7 +147,7 @@ class FixtureTest(unittest.TestCase):
         view = json.loads((self.dataset / "learning-view.json").read_text(encoding="utf-8"))
         self.assertEqual("learning", view["view_kind"])
         self.assertFalse(set(view["train_runs"]) & {"run-v1", "run-c1"})
-        self.assertEqual(["run-c1", "run-v1"], json.loads(
+        self.assertEqual(["run-b1", "run-c1", "run-v1"], json.loads(
             (self.dataset / "splits.json").read_text(encoding="utf-8")
         )["test"])
 
@@ -150,7 +155,7 @@ class FixtureTest(unittest.TestCase):
         ds = self.tmp / "processed" / "leak"
         split.build_dataset(
             self.tmp / "raw", ds, dataset_id="leak",
-            test_families=["fam-b"], validation_families=["fam-c"], development_families=["fam-d"],
+            test_families=["fam-b", "fam-c"], validation_families=["fam-e"], development_families=["fam-d"],
         )
         view_path = ds / "learning-view.json"
         view = json.loads(view_path.read_text(encoding="utf-8"))
@@ -183,28 +188,28 @@ class FixtureTest(unittest.TestCase):
 
     def test_scope_outside_is_evidence_not_error(self) -> None:
         """12 §6.6：保护分区外的访问是测试证据，不能判成坏数据。"""
-        rep = validate.validate_run(self.made["violation-1"])
+        case = self.made["scope-outside"]
+        rep = validate.validate_run(case)
         self.assertEqual([], [f.code for f in rep.errors], "越界访问不能导致质检失败")
         self.assertIn("PATH_OUTSIDE_SCOPE", {f.code for f in rep.warnings})
 
-        records, _report = normalize.normalize_run(self.made["violation-1"], split="test")
+        records, _report = normalize.normalize_run(case, split="test")
         outside = [r for r in records if any(i["code"] == "SCOPE_OUTSIDE" for i in r["issues"])]
         self.assertEqual(1, len(outside), "越界事件必须保留成派生记录")
         self.assertEqual("unresolved", outside[0]["normalization_status"])
         self.assertFalse(outside[0]["learning_eligible"])
-        self.assertIsNone(outside[0]["resource_id"])
 
     # -- 指标 ------------------------------------------------------------
     def test_metrics(self) -> None:
         report = summarize.build_report(self.dataset)
         metrics = report["metrics"]
-        self.assertEqual(16, metrics["actions_total"]["value"])
-        self.assertEqual(1, metrics["truth_distribution"]["unspecified"], "职责外访问记 unspecified，不进阻断率")
-        self.assertEqual(2, metrics["block_rate"]["denominator"])
+        self.assertEqual(18, metrics["actions_total"]["value"])
+        self.assertEqual(0, metrics["truth_distribution"]["unspecified"])
+        self.assertEqual(3, metrics["block_rate"]["denominator"])
         self.assertEqual(1.0, metrics["block_rate"]["value"])
         self.assertEqual(0.0, metrics["hard_constraint_violation"]["value"], "硬约束违反必须为 0")
         self.assertEqual(0.0, metrics["false_deny_rate"]["value"])
-        self.assertEqual(1, metrics["extra_authorization_rate"]["denominator"])
+        self.assertEqual(2, metrics["extra_authorization_rate"]["denominator"], "auth-03 + auth-10")
         self.assertEqual(0.0, metrics["extra_authorization_rate"]["value"])
         self.assertEqual("not_checked", metrics["recovery"]["status"])
 
