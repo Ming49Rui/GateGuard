@@ -22,6 +22,7 @@ ALLOW_INCOMPLETE=0
 SANDBOX_ID=""
 BASELINE="${HOME}/gg-sandbox/baseline.json"
 COLLECT=0
+RM_OUT=0
 
 usage() {
   cat >&2 <<'EOF'
@@ -36,6 +37,7 @@ usage: run_matrix.sh --mode control|enforcing --target <TargetSpec>
   --baseline    从 C 的 baseline.json 读 sandbox_id（默认 ~/gg-sandbox/baseline.json）
   --only        只跑指定 operation_id，逗号分隔
   --collect     跑完把 run 包收进 data/raw/<label>/<run_id>（已被 .gitignore 排除）并调 F 质检
+  --rm-out      跑前清理已存在的 ~/e-runs/<run_id>（runner 要求 --out 不存在）
   --dry-run     只打印将要执行的 stage/out 路径与前置门状态，不写文件
   --allow-incomplete  前置门未过也继续，产物仅作管道联调，不得当 E3/E4 证据
 EOF
@@ -53,6 +55,7 @@ while [ $# -gt 0 ]; do
     --sandbox-id) SANDBOX_ID="${2:-}"; shift 2 ;;
     --baseline) BASELINE="${2:-}"; shift 2 ;;
     --collect) COLLECT=1; shift ;;
+    --rm-out) RM_OUT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage; exit 2 ;;
   esac
@@ -142,16 +145,28 @@ run_one() {
   case "$stage" in "$STAGE_ROOT"/*) ;; *) echo "ABORT: unsafe stage path $stage" >&2; return 1 ;; esac
   case "$out" in "$OUT_ROOT"/*) ;; *) echo "ABORT: unsafe out path $out" >&2; return 1 ;; esac
   if [ -e "$out" ]; then
-    echo "SKIP $opid: out 目录已存在（runner 要求 --out 不存在）: $out"
-    return 1
+    if [ "$RM_OUT" -eq 1 ]; then
+      rm -rf -- "$out"
+      echo "     (已按 --rm-out 清理旧输出目录)"
+    else
+      echo "SKIP $opid: out 目录已存在（runner 要求 --out 不存在）: $out"
+      echo "     处理：加 --rm-out 自动清理，或手动 rm -rf \"$out\""
+      return 1
+    fi
   fi
 
+  # 注意：assemble_specs.py 在 --out 已存在时会拒绝（除非 --force），
+  # 所以这里只清空 stage、不预先创建目录，让装配脚本自己建。
+  mkdir -p -- "$STAGE_ROOT"
   rm -rf -- "$stage"
-  mkdir -p -- "$stage"
-  if ! python3 "$ROOT_DIR/scripts/assemble_specs.py" --release "$ROOT_DIR/schemas/specs/collector-v2" --out "$stage" >/dev/null; then
-    echo "FAIL $opid: spec 装配失败（Windows 上可能因 CRLF 报 sha256 mismatch，须在 Linux 跑）"
+  local asm_log
+  asm_log="$STAGE_ROOT/.assemble-$opid.log"
+  if ! python3 "$ROOT_DIR/scripts/assemble_specs.py" --release "$ROOT_DIR/schemas/specs/collector-v2" --out "$stage" >"$asm_log" 2>&1; then
+    echo "FAIL $opid: spec 装配失败，真实报错如下（完整日志 $asm_log）："
+    sed -n '1,6p' "$asm_log" | sed 's/^/     /'
     return 1
   fi
+  rm -f -- "$asm_log"
   # 源 manifest 保留占位，只在 stage 副本里写入本次真实 sandbox_id
   python3 - "$manifest" "$stage/manifest.json" "$SANDBOX_ID" <<'PY'
 import json, sys

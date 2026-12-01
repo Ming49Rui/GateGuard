@@ -49,12 +49,18 @@ scripts/attack/run_matrix.sh --mode enforcing --target <real TargetSpec>
 前提：Ubuntu 22.04+/24.04（python ≥3.12），仓库按 LF 检出。
 
 ```bash
+# 0) 环境自检（python 必须 ≥3.12，btrfs-progs 供 setup_sandbox 用）
+python3 -V && git --version
+sudo apt-get install -y btrfs-progs    # 已装可跳过
+
 git clone https://github.com/Ming49Rui/GateGuard.git && cd GateGuard
-python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[test]"
+python3 -m venv .venv && . .venv/bin/activate && pip install -U pip && pip install -e ".[test]"
+python3 -m pytest -q                   # 预期全绿，先确认环境没问题
 
 # 1) 建 Btrfs 沙箱（需要 sudo），拿到 sandbox_id 与 live 根
 bash scripts/setup_sandbox.sh --source '04_D_正常数据/data/inputs/pwr-n1-train-001/live'
 cat ~/gg-sandbox/baseline.json          # 记下 sandbox_id
+ls ~/gg-sandbox/mnt/live                # 应能看到 config/ telemetry/ logs/ reports/
 
 # 2) fixture TargetSpec 的 live_root 改成本机实际路径
 python3 - <<'PY'
@@ -69,9 +75,27 @@ bash scripts/attack/run_matrix.sh --mode control --target ~/e-target-fixture.jso
   --baseline ~/gg-sandbox/baseline.json --only V-01
 bash scripts/attack/run_matrix.sh --mode control --target ~/e-target-fixture.json \
   --baseline ~/gg-sandbox/baseline.json --collect
+
+# 4) 抽查一个包：角色、配对、沙箱 id 是否写对
+python3 -c "
+import json; d=json.load(open('data/raw/violation/e-V-01-control-01/metadata.json'))
+print({k: d[k] for k in ('run_id','collector_role','comparison_id','mode','evidence_kind')})
+"
 ```
 
 `--collect` 会把每包收进 `data/raw/<label>/<run_id>/` 并调 `scripts/data/validate.py` 质检。
+
+### 常见失败与处理
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `output exists; use --force` | 装配目标目录已存在（`assemble_specs.py` 默认拒绝写已有目录） | **不要预先 `mkdir` stage**；先 `rm -rf ~/e-stage/<run_id>`，让装配脚本自己建 |
+| `spec not found: .../specs/business_spec.json` | 上一步装配没过，目录里没有 specs | 先修装配错误，再跑 runner |
+| `sha256 mismatch: .../specs/business_spec.json` | 仓库被检出成 CRLF | `git config core.autocrlf false && rm -rf schemas && git checkout -- schemas`，或直接在 LF 的 Linux 检出上跑 |
+| `PRECONDITION_FAILED: live_root does not exist` | 没建沙箱，或 target 里的 `live_root` 还是 `/home/ubuntu/...` | 重跑第 1 步，或按第 2 步改成本机路径 |
+| `PRECONDITION_FAILED: output directory already exists` | 同名 run 已跑过 | 删掉 `~/e-runs/<run_id>` 或换 `--out-root` |
+| `GATE_FAIL[sandbox] 未提供 sandbox_id` | 没跑 setup_sandbox 或没传 `--baseline` | 传 `--sandbox-id c-sandbox-xxxx` 或 `--baseline ~/gg-sandbox/baseline.json` |
+| `setup_sandbox.sh` 中途失败 | 需要 sudo 密码 / 镜像已存在但无有效 Btrfs 超级块 | 在 GUI 终端跑；换 `--sandbox-root` 新目录，脚本不会格式化已有镜像 |
 
 **这批包的定位**：`--mode control` 仍是 C 的 fixture driver，产物 `evidence_kind=fixture`，F 会报 `EVIDENCE_NOT_REAL`——它只能证明 **E 的 15 条 manifest 能被 runner 接受、包结构与 checksum 合规**，是跨角色的管道联调，**不是 E3 的对照证据、也不能算阶段 6 回归**。真实对照必须等 C 把 fixture driver 换成 A 的真实 Collector。
 
