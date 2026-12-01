@@ -61,7 +61,7 @@ int main(int argc, char **argv)
 
     if (argc < 2) { fprintf(stderr, "用法: %s <cgroup_id> [duration_s]\n", argv[0]); return 1; }
     cgid = strtoull(argv[1], NULL, 0);
-    if (argc >= 3) duration = atoi(argv[2]);
+    if (argc >= 3) duration = atoi(argv[2]);   /* 0 或负数 = 常驻 */
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
@@ -83,8 +83,10 @@ int main(int argc, char **argv)
     printf("Collector attached, 开始采集...\n");
     fflush(stdout);
 
-    time_t end = time(NULL) + duration;
-    while (!stop && time(NULL) < end) {
+    /* duration > 0：采集指定秒数后退出（一次性）
+     * duration <= 0：常驻，直到收到 SIGINT/SIGTERM（供 systemd 托管） */
+    time_t end = duration > 0 ? time(NULL) + duration : 0;
+    while (!stop && (duration <= 0 || time(NULL) < end)) {
         err = ring_buffer__poll(rb, 100);
         if (err < 0 && err != -EINTR) { fprintf(stderr, "poll error: %d\n", err); break; }
     }
