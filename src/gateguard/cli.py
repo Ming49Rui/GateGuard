@@ -1,0 +1,391 @@
+"""GateGuard CLI facade (C).
+
+Only C-owned commands are implemented here at this stage.  Policy/guard
+commands are placeholders that fail explicitly instead of pretending success.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .gateway import Gateway, SCHEMA_VERSION
+
+EXIT_OK = 0
+EXIT_ARG = 2
+EXIT_UNSUPPORTED = 3
+EXIT_PRECONDITION = 4
+
+
+def _error(code: str, message: str, *, retryable: bool = False, context: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "code": code,
+        "message": message,
+        "retryable": retryable,
+        "context": context or {},
+    }
+
+
+def _print(payload: Any, out: str | None = None) -> None:
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if out:
+        path = Path(out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
+def _require_linux() -> bool:
+    return platform.system() == "Linux"
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    if not _require_linux():
+        _print(
+            _error(
+                "PLATFORM_UNSUPPORTED",
+                "preflight requires Linux (BPF LSM, cgroup v2, Btrfs).",
+                context={"platform": platform.system()},
+            )
+        )
+        return EXIT_UNSUPPORTED
+
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": ok, "detail": detail})
+
+    add("linux", True, platform.platform())
+    add("python", sys.version_info >= (3, 12), f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")
+
+    cgroup = Path("/sys/fs/cgroup/cgroup.controllers")
+    add("cgroup_v2", cgroup.exists(), str(cgroup) if cgroup.exists() else "cgroup v2 not found")
+    add("btrfs", shutil.which("btrfs") is not None, shutil.which("btrfs") or "btrfs command not found")
+    add("systemd", Path("/run/systemd/system").exists(), "/run/systemd/system")
+
+    ok = all(item["ok"] for item in checks)
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "preflight",
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "overall": "ok" if ok else "failed",
+        "checks": checks,
+    }
+    _print(payload, args.out)
+    return EXIT_OK if ok else EXIT_PRECONDITION
+
+
+def cmd_gateway_sample(args: argparse.Namespace) -> int:
+    gateway = Gateway(args.root, device_id=args.device_id)
+    gateway.ensure_layout()
+    records = gateway.sample_once()
+    _print({"ok": True, "records": records})
+    return EXIT_OK
+
+
+def cmd_gateway_health(args: argparse.Namespace) -> int:
+    gateway = Gateway(args.root, device_id=args.device_id, max_age_s=args.max_age_s)
+    report = gateway.health()
+    _print(report.as_dict())
+    return EXIT_OK if report.status == "healthy" else EXIT_PRECONDITION
+
+
+def cmd_dataset_validate(args: argparse.Namespace) -> int:
+    try:
+        from .contracts import Dataset, ContractError
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("SCHEMA_UNSUPPORTED", f"contracts unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+
+    try:
+        report = Dataset.validate(Path(args.dataset))
+    except ContractError as exc:
+        _print(exc.to_dict())
+        return EXIT_ARG
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("DATA_INVALID", str(exc), context={"dataset": str(args.dataset)}))
+        return EXIT_ARG
+
+    payload = report.to_dict() if hasattr(report, "to_dict") else report
+    _print(payload)
+    return EXIT_OK if payload.get("status") == "passed" else EXIT_ARG
+
+
+def cmd_policy_explain(args: argparse.Namespace) -> int:
+    try:
+        from .contracts import ContractError, Profile
+        from .policy import Policy
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("SCHEMA_UNSUPPORTED", f"policy API unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+
+    try:
+        profile = Profile.from_dict(json.loads(Path(args.profile).read_text(encoding="utf-8")))
+        explanation = Policy.explain(profile, args.rule)
+    except ContractError as exc:
+        _print(exc.to_dict())
+        return EXIT_ARG
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("DATA_INVALID", str(exc), context={"profile": str(args.profile), "rule": args.rule}))
+        return EXIT_ARG
+
+    _print(explanation.to_dict() if hasattr(explanation, "to_dict") else explanation)
+    return EXIT_OK
+
+
+def cmd_policy_validate(args: argparse.Namespace) -> int:
+    try:
+        from .contracts import ContractError, Profile
+        from .policy import Policy
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("SCHEMA_UNSUPPORTED", f"policy API unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+
+    try:
+        profile = Profile.from_dict(json.loads(Path(args.profile).read_text(encoding="utf-8")))
+        report = Policy.validate_replay(profile, Path(args.dataset), args.split)
+    except ContractError as exc:
+        _print(exc.to_dict())
+        return EXIT_ARG
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("DATA_INVALID", str(exc), context={"profile": str(args.profile), "dataset": str(args.dataset)}))
+        return EXIT_ARG
+
+    payload = report.to_dict() if hasattr(report, "to_dict") else report
+    _print(payload)
+    return EXIT_OK
+
+
+def cmd_policy_learn(args: argparse.Namespace) -> int:
+    try:
+        from .contracts import ContractError, LearnConfig
+        from .policy import Policy
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("SCHEMA_UNSUPPORTED", f"policy API unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+
+    try:
+        config = LearnConfig.from_dict(json.loads(Path(args.config).read_text(encoding="utf-8")))
+        result = Policy.learn(Path(args.dataset), config, Path(args.out))
+    except ContractError as exc:
+        _print(exc.to_dict())
+        return EXIT_ARG
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("DATA_INVALID", str(exc), context={"dataset": str(args.dataset), "out": str(args.out)}))
+        return EXIT_ARG
+
+    _print(result.to_dict() if hasattr(result, "to_dict") else result)
+    return EXIT_OK
+
+
+def cmd_policy_install(args: argparse.Namespace) -> int:
+    if not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "policy install is Linux-only."))
+        return EXIT_UNSUPPORTED
+    _print(
+        _error(
+            "CAPABILITY_UNSUPPORTED",
+            "Policy.compile/Guard.install is not wired; A/B must publish map ABI and bindings first.",
+            context={"profile": args.profile, "target": args.target},
+        )
+    )
+    return EXIT_UNSUPPORTED
+
+
+def cmd_mode_set(args: argparse.Namespace) -> int:
+    if not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "mode set is Linux-only."))
+        return EXIT_UNSUPPORTED
+    _print(
+        _error(
+            "CAPABILITY_UNSUPPORTED",
+            "Guard.set_mode is not wired; A's guard/cgroup path is not available.",
+            context={"target": args.target, "mode": args.mode},
+        )
+    )
+    return EXIT_UNSUPPORTED
+
+
+def cmd_web_serve(args: argparse.Namespace) -> int:
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        _print(_error("PRECONDITION_FAILED", "read-only panel must bind to loopback"))
+        return EXIT_PRECONDITION
+    try:
+        from .web.app import create_app
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("INTERNAL_ERROR", f"panel unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+    app = create_app(args.run, args.profile)
+    app.run(host=args.host, port=args.port, debug=False)
+    return EXIT_OK
+
+
+def cmd_scenario_run(args: argparse.Namespace) -> int:
+    if not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "scenario run is Linux-only."))
+        return EXIT_UNSUPPORTED
+
+    try:
+        from .contracts import ContractError
+        from .scenario import ScenarioRunner
+
+        result = ScenarioRunner().run(
+            manifest_path=args.manifest,
+            out_dir=args.out,
+            target_path=args.target,
+            mode=args.mode,
+        )
+    except Exception as exc:  # noqa: BLE001 - map known contract errors
+        code = getattr(exc, "code", "INTERNAL_ERROR")
+        if hasattr(exc, "to_dict"):
+            payload = exc.to_dict()
+        else:
+            payload = _error(code, str(exc), context={"manifest": str(args.manifest), "out": str(args.out)})
+        _print(payload)
+        if code in ("PLATFORM_UNSUPPORTED", "CAPABILITY_UNSUPPORTED"):
+            return EXIT_UNSUPPORTED
+        if code == "PRECONDITION_FAILED":
+            return EXIT_PRECONDITION
+        return EXIT_ARG
+
+    _print(result.as_dict())
+    return EXIT_OK
+
+
+def cmd_incident_recover(args: argparse.Namespace) -> int:
+    if not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "incident recover is Linux-only."))
+        return EXIT_UNSUPPORTED
+    _print(
+        _error(
+            "NOT_IMPLEMENTED",
+            "Response.recover is not wired yet; baseline/switch/rebind must be implemented first.",
+            context={"incident": args.incident, "point": args.point, "request": args.request},
+        )
+    )
+    return EXIT_UNSUPPORTED
+
+
+def cmd_incident_status(args: argparse.Namespace) -> int:
+    if not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "incident status is Linux-only."))
+        return EXIT_UNSUPPORTED
+    _print(
+        _error(
+            "NOT_IMPLEMENTED",
+            "Response.status is not wired yet.",
+            context={"job": args.job},
+        )
+    )
+    return EXIT_UNSUPPORTED
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="gateguard",
+        description="GateGuard C-role CLI: simulated gateway, offline tools, fixture runner, and Linux-only placeholders.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    preflight = sub.add_parser("preflight", help="probe Linux capabilities needed by GateGuard")
+    preflight.add_argument("--out", help="write JSON to this path")
+    preflight.set_defaults(func=cmd_preflight)
+
+    gateway = sub.add_parser("gateway", help="simulated collector commands")
+    gateway_sub = gateway.add_subparsers(dest="gateway_command", required=True)
+
+    sample = gateway_sub.add_parser("sample", help="append one synthetic reading")
+    sample.add_argument("--root", required=True, help="gateway root (contains config/, telemetry/, logs/)")
+    sample.add_argument("--device-id", help="override device_id")
+    sample.set_defaults(func=cmd_gateway_sample)
+
+    health = gateway_sub.add_parser("health", help="check config, latest sample, and log")
+    health.add_argument("--root", required=True, help="gateway root")
+    health.add_argument("--device-id", help="override device_id")
+    health.add_argument("--max-age-s", type=float, default=30.0, help="maximum age of the last sample")
+    health.set_defaults(func=cmd_gateway_health)
+
+    dataset = sub.add_parser("dataset", help="dataset commands")
+    dataset_sub = dataset.add_subparsers(dest="dataset_command", required=True)
+    validate = dataset_sub.add_parser("validate", help="validate a complete dataset with B's validator")
+    validate.add_argument("--dataset", required=True)
+    validate.set_defaults(func=cmd_dataset_validate)
+
+    policy = sub.add_parser("policy", help="offline policy commands")
+    policy_sub = policy.add_subparsers(dest="policy_command", required=True)
+
+    explain = policy_sub.add_parser("explain", help="explain one rule in a profile")
+    explain.add_argument("--profile", required=True)
+    explain.add_argument("--rule", required=True)
+    explain.set_defaults(func=cmd_policy_explain)
+
+    validate_policy = policy_sub.add_parser("validate", help="replay normal train/validation for a profile")
+    validate_policy.add_argument("--profile", required=True)
+    validate_policy.add_argument("--dataset", required=True)
+    validate_policy.add_argument("--split", default="validation", choices=("train", "validation"))
+    validate_policy.set_defaults(func=cmd_policy_validate)
+
+    learn = policy_sub.add_parser("learn", help="learn exact rules from a dataset")
+    learn.add_argument("--dataset", required=True)
+    learn.add_argument("--config", required=True)
+    learn.add_argument("--out", required=True)
+    learn.set_defaults(func=cmd_policy_learn)
+
+    install = policy_sub.add_parser("install", help="install a profile (requires A/B ABI)")
+    install.add_argument("--profile", required=True)
+    install.add_argument("--target", required=True)
+    install.set_defaults(func=cmd_policy_install)
+
+    mode = sub.add_parser("mode", help="set guard mode (requires A)")
+    mode_sub = mode.add_subparsers(dest="mode_command", required=True)
+    mode_set = mode_sub.add_parser("set", help="set learning/permissive/enforcing")
+    mode_set.add_argument("--target", required=True)
+    mode_set.add_argument("--mode", required=True, choices=("learning", "permissive", "enforcing"))
+    mode_set.set_defaults(func=cmd_mode_set)
+
+    web = sub.add_parser("web", help="read-only panel")
+    web_sub = web.add_subparsers(dest="web_command", required=True)
+    web_serve = web_sub.add_parser("serve", help="serve the read-only panel on loopback")
+    web_serve.add_argument("--run", required=True)
+    web_serve.add_argument("--profile")
+    web_serve.add_argument("--host", default="127.0.0.1")
+    web_serve.add_argument("--port", type=int, default=5000)
+    web_serve.set_defaults(func=cmd_web_serve)
+
+    scenario = sub.add_parser("scenario", help="scenario runner (C fixture/control mode)")
+    scenario_sub = scenario.add_subparsers(dest="scenario_command", required=True)
+    run = scenario_sub.add_parser("run", help="run a manifest with the C fixture driver")
+    run.add_argument("--manifest", required=True)
+    run.add_argument("--out", required=True)
+    run.add_argument("--target", default="examples/power_gateway/target.json")
+    run.add_argument("--mode", choices=("control", "fixture", "enforcing"), default="control")
+    run.set_defaults(func=cmd_scenario_run)
+
+    incident = sub.add_parser("incident", help="recovery commands (not wired yet)")
+    incident_sub = incident.add_subparsers(dest="incident_command", required=True)
+    recover = incident_sub.add_parser("recover", help="start a manual recovery (placeholder)")
+    recover.add_argument("--incident", required=True)
+    recover.add_argument("--point", required=True)
+    recover.add_argument("--request", required=True)
+    recover.set_defaults(func=cmd_incident_recover)
+    status = incident_sub.add_parser("status", help="query a recovery job (placeholder)")
+    status.add_argument("--job", required=True)
+    status.set_defaults(func=cmd_incident_status)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,12 @@
+{
+  "service_id": "collector",
+  "instance_id": "collector-invalid-003",
+  "cgroup_path": "/sys/fs/cgroup/gateguard-fixture/collector-invalid-003",
+  "cgroup_id": null,
+  "pid": null,
+  "launch_info": {
+    "launcher": "C-fixture-driver",
+    "live_root": "/home/ubuntu/gg-sandbox/mnt/live",
+    "evidence_kind": "synthetic"
+  }
+}

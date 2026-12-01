@@ -1,0 +1,19 @@
+[Unit]
+Description=GateGuard simulated collector (fixture/dev unit; A's real collector replaces this)
+After=network.target
+
+[Service]
+Type=simple
+User=@COLLECTOR_USER@
+Group=@COLLECTOR_GROUP@
+WorkingDirectory=@REPO@
+Environment=PYTHONPATH=@REPO@/src
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@PYTHON@ @REPO@/examples/power_gateway/run.py --root @LIVE_ROOT@ --interval @INTERVAL@
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

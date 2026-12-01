@@ -1,0 +1,19 @@
+[Unit]
+Description=GateGuard guard (A-owned binary; placeholder only)
+After=network.target
+# The real guard executable, cgroup setup and BPF ABI are A-owned.
+# Do not enable this unit until A provides the executable and tests it.
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=@REPO@
+ExecStart=@GUARD_EXEC@
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

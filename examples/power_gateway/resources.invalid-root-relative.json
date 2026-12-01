@@ -1,0 +1,25 @@
+{
+  "schema_version": "3.1",
+  "catalog_id": "resources-invalid",
+  "version": "2",
+  "basis_refs": [
+    {
+      "basis_id": "lead-confirmation-20261201",
+      "kind": "team_simulation",
+      "source": "schemas/specs/collector-v2/basis/collector-duty.md",
+      "statement": "negative fixture: root_relative_path must not escape live_root.",
+      "review_status": "approved"
+    }
+  ],
+  "resources": [
+    {
+      "resource_id": "config",
+      "logical_root": "config",
+      "root_relative_path": "../config",
+      "resource_type": "directory",
+      "managed_by": [],
+      "description": "invalid: escapes live_root",
+      "basis_refs": ["lead-confirmation-20261201"]
+    }
+  ]
+}
