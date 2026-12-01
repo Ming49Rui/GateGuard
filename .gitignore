@@ -56,3 +56,4 @@ src/gateguard/collector/collector_loader
 01_A_系统构建/demo3_hash_key/staticobjs/
 src/gateguard/bpf/guard_loader_bundle
 src/gateguard/bpf/atomic_switch_test
+src/gateguard/bpf/.install_state.json

@@ -257,9 +257,9 @@ install 回执: installed=true, map_abi_version=1, generation=1, checksum_verifi
 
 ### 13.4 仍未完成（如实记录）
 
-1. **`install_epoch` 未实现**：B 要求安装代次与 C 的 binding_generation 分开管理。当前只做槽位切换，没有独立安装代次计数。
+1. ~~`install_epoch` 未实现~~ → **已实现**（`gg_active` value 含 slot+install_epoch，一次 update 原子切换；A 侧持久化到 `.install_state.json`，重启不重置；与 binding_generation 独立）。证据 `evidence/install-epoch-inode-gen.txt`。
 2. **同一活跃实例的连续 policy 更新入口缺失**：`install()` 每次新建 skeleton；尚不支持在已驻留实例上热更新（需 daemon 化）。
 3. **`set_mode` 后端未实现**：明确报 `GuardError`，未提供 learning/permissive 切换。
 4. **跨挂载点 / bind mount / O_TMPFILE** 未测。
-5. **`gg_inode` 未随代次切换**：它是独立全局表，换代会保留旧条目（需与代次绑定）。
+5. ~~`gg_inode` 未随代次切换~~ → **已改为 `gen_inode`**（ARRAY_OF_MAPS 双槽），随 `gg_active` 整体换代，旧代不残留。
 6. **partial write failure 中途回滚** 未测（仅测了"未提交不切换"）。

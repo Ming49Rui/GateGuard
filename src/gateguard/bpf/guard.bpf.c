@@ -145,12 +145,22 @@ struct {
     });
 } gen_rules SEC(".maps");
 
-// ---- 活跃槽位指针（切换唯一入口，单点原子）----
+// ---- 活跃代次指针（切换唯一入口，单点原子）----
+// slot 与 install_epoch 在同一个 value 里，一次 update 同时生效：
+// 不存在「槽位已换、代次未换」的中间态。
+// install_epoch 由 A 管理，与 C 的 binding_generation 相互独立
+//（只改规则时 binding_generation 不变，但 install_epoch 必须递增）。
+struct gg_active_val {
+    __u32 slot;             // 0/1
+    __u32 reserved;
+    __u64 install_epoch;    // 从 1 起，每次成功安装递增
+};
+
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 1);
     __type(key, __u32);
-    __type(value, __u32);
+    __type(value, struct gg_active_val);
 } gg_active SEC(".maps");
 
 // inode 白名单（文件对象标识，用于 file_permission —— bpf_d_path 在该 hook 不可用）
@@ -160,16 +170,22 @@ struct gg_inode_key {
     __u32 reserved;
 };
 
-/* inode 白名单：value 为动作位图（bit0=read 允许，bit1=write 允许） */
-struct {
-    __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 4096);
-    __type(key, struct gg_inode_key);
-    __type(value, __u32);
-} gg_inode SEC(".maps");
-
 #define PERM_BIT_READ  0x1
 #define PERM_BIT_WRITE 0x2
+
+// inode 白名单随代次切换：gen_inode 为外层，每槽引用一张 inode 内层表。
+// 换代后旧代的 inode 条目不再生效（不再有跨代残留的全局白名单）。
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
+    __uint(max_entries, 2);
+    __type(key, __u32);
+    __array(values, struct {
+        __uint(type, BPF_MAP_TYPE_HASH);
+        __uint(max_entries, 4096);
+        __type(key, __u8[16]);      /* gg_inode_key 字节视图 */
+        __type(value, __u32);       /* 动作位图 */
+    });
+} gen_inode SEC(".maps");
 
 
 
@@ -225,10 +241,10 @@ int BPF_PROG(file_open, struct file *file)
     char path[PATH_MAX_LEN] = {0};
 
     // 0. 读活跃代槽位（本次裁决全程用这一个 slot，保证四表同代）
-    __u32 *slot_p = bpf_map_lookup_elem(&gg_active, &zero);
-    if (!slot_p)
+    struct gg_active_val *av = bpf_map_lookup_elem(&gg_active, &zero);
+    if (!av)
         return 0;
-    __u32 slot = *slot_p;
+    __u32 slot = av->slot;
     if (slot > 1)
         return -EPERM;   // 异常槽位，保守拒绝
 
@@ -346,10 +362,10 @@ int BPF_PROG(file_permission, struct file *file, int mask)
         return 0;
 
     // 活跃代槽位
-    __u32 *slot_p = bpf_map_lookup_elem(&gg_active, &zero);
-    if (!slot_p)
+    struct gg_active_val *av = bpf_map_lookup_elem(&gg_active, &zero);
+    if (!av)
         return 0;
-    __u32 slot = *slot_p;
+    __u32 slot = av->slot;
     if (slot > 1)
         return -EPERM;
 
@@ -381,9 +397,12 @@ int BPF_PROG(file_permission, struct file *file, int mask)
         .reserved = 0,
     };
 
-    // inode 白名单按动作位图判定
+    // inode 白名单按动作位图判定（通过 gen_inode 取当前代的内层表）
     // 未登记 = 不属于任何受保护资源 -> 系统文件，放行
-    __u32 *perm = bpf_map_lookup_elem(&gg_inode, &ikey);
+    void *inode_map = bpf_map_lookup_elem(&gen_inode, &slot);
+    if (!inode_map)
+        return 0;
+    __u32 *perm = bpf_map_lookup_elem(inode_map, &ikey);
     if (!perm)
         return 0;
     __u32 want = (action == ACTION_WRITE) ? PERM_BIT_WRITE : PERM_BIT_READ;
