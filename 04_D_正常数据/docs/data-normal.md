@@ -91,20 +91,35 @@ D 负责 04_D 提示词列出的内容：业务输入、正常场景 manifest、
 **具体 split 由 F 决定**，D 只提供 `family_id`、`comparison_id`（全为 null）与
 `metadata.input_refs`。
 
+按 input id/hash 分组现在是三组，F 可以直接划分（D 的建议，最终由 F 定）：
+
+| 组（input） | run | 建议 |
+|---|---|---|
+| `pwr-n1-train-001` | `normal-start-001`、`normal-restart-001` | train |
+| `pwr-n3-short-001` | `normal-input-switch-001` | validation |
+| `pwr-n2-holdout-001` | `normal-holdout-001` | test（独立输入，从未参与规则生成） |
+
+> 2026-12-01 修正：`metadata.input_refs` 原来每条 run 都带一个 `id=device.json` 的预建
+> 配置副本，四条 run 因此被当成"同一输入"连成一个连通组，F 划分时报
+> `GROUP_SPLIT_CONFLICT`。现在 input_refs 只登记电力输入（`inputs/readings.jsonl`），
+> 配置副本仍随包交付并由 checksums 覆盖，但不再参与分组。详见
+> [data/raw/README](../data/raw/README.md)。
+
 ## 4 run 包（fixture）
 
 四个 run 包在 `data/raw/normal/<run_id>/`，结构按 08 §4：`events.jsonl`、
 `decisions.jsonl`（空文件，未启用 Guard）、`outcomes.jsonl`、`manifest.json`、
 `metadata.json`、`initial_files.json`、`final_files.json`、`specs/`、`checksums.sha256`，
-另带 `basis/collector-duty.md`、`source/prepare_power.py`、`inputs/`（输入副本，用于
-核验 `input_refs` 与采集文件 hash）。
+另带 `basis/collector-duty.md`、`source/prepare_power.py`、`inputs/`（`readings.jsonl` 是
+唯一被 `input_refs` 登记的电力输入；`device.json` 是预建配置副本，**不写进 input_refs**，
+避免它把四个 run 连成同一个输入分组）。
 
 | run_id | 事件 | outcomes | 采集文件 | `checksums.sha256` 的 SHA-256 |
 |---|---|---|---|---|
-| `normal-start-001` | 18 | 9 | 240 条 | `34273b20048f2edd966ebd896ca2552dd404ca1ccfe16f491bcb482e95523b79` |
-| `normal-restart-001` | 14 | 7 | 24 条 | `b6a921d209533015959f4307c2ce5ed3a603bdc1aee66299a8f6a8c1f2aa70de` |
-| `normal-input-switch-001` | 14 | 7 | 24 条 | `7003a5d8fd3a944a9fb71c2b18a2f0df97b0a19389c5f31dbd4baa2ef215d922` |
-| `normal-holdout-001` | 12 | 6 | 96 条 | `a768e47cb3c904c2b245f5e502a9f8600cf586562a0fc76493cc5746f4584132` |
+| `normal-start-001` | 18 | 9 | 240 条 | `538ebb2b919311693732dba912f7434f1fd0b1e44bc5c20dee4fec0b3563646b` |
+| `normal-restart-001` | 14 | 7 | 24 条 | `db0ad1f716aacbc4d86de8e8887c155f6bccb9b77f5ed2284285b3820b5b0291` |
+| `normal-input-switch-001` | 14 | 7 | 24 条 | `ddaa2879e14d1edf88ddf41db4b15f510c52882aaeb9ca8196966c1ae9e25e89` |
+| `normal-holdout-001` | 12 | 6 | 96 条 | `b8ae4f9506624b4e2520a5606518a86ef8a3789663753d20028956578829c489` |
 
 > 上表的 hash 是 2026-12-01 的快照；**重建后以 `data/raw/normal/index.json` 为准**
 > （`runs` 步骤每次自动写，含 run_id / family / 事件数 / 采集条数 / quality 计数 /

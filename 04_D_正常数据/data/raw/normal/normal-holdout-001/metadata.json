@@ -2,7 +2,7 @@
   "bindings_ref": null,
   "capabilities_ref": null,
   "clock_id": "fixture-clock-d",
-  "code_commit": "7995d45",
+  "code_commit": "baadf62",
   "collection_summary": {
     "event_count": 12,
     "lost_count": 0,
@@ -17,12 +17,6 @@
       "id": "pwr-n2-holdout-001",
       "path": "inputs/readings.jsonl",
       "sha256": "6f40ac0a9ba89f7db5eba4a9ca0b3469c48675e4465efce72e14216b27f55208",
-      "version": "1"
-    },
-    {
-      "id": "device.json",
-      "path": "inputs/device.json",
-      "sha256": "1c8a3065e2f40b9f37e04faa9477a1ca9e9c1503d76969677fa937ffe6cb291f",
       "version": "1"
     }
   ],
@@ -41,7 +35,7 @@
   "source_archive_ref": {
     "id": "D-prepare-power",
     "path": "source/prepare_power.py",
-    "sha256": "dd42528ac318a0a9aaefb745229983e00dca4cc1611d6bb7e034c1ed7b5e0e97",
+    "sha256": "a629c914487064b70dec4a7e281f43dc57b6ef112cdfb97bd4bda7a3048295bb",
     "version": "1"
   },
   "spec_refs": {
