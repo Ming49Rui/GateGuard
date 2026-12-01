@@ -114,3 +114,104 @@ B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了�
 - cgroup 识别逻辑正确（每个 GNOME 终端 = 独立 cgroup scope，验证须同终端）。
 - 但 `char[256]` 作 map key 匹配失败，即使显式清零仍 `no match, allow`。
 - **规避方案**：正式 ABI 的 map key 用定长数值/哈希结构（`gg_rule_key`：subject_hash/resource_hash/action，16 字节），不用变长字符串 key，从根上绕开 char[] key 匹配问题。`relative_path` 作为 value 存，配合 §3.3 全字段回存复核。
+
+## 9. A 板块代码实现（2026-12-01）
+
+在 `src/gateguard/` 下实现 A 板块核心模块（阶段 2/3/4），真实 Linux 验证通过。
+
+### 9.1 目录结构
+
+- `src/gateguard/cgroup/`：cgroup 原语（阶段 4）
+- `src/gateguard/preflight/`：能力探测（阶段 1 代码化）
+- `src/gateguard/guard/`：Guard 用户态（阶段 3.2）
+- `src/gateguard/collector/`：Collector（阶段 2）
+- `src/gateguard/bpf/`：Guard BPF 内核态 + 加载器
+
+### 9.2 各模块验证结果（真实 Linux）
+
+| 模块 | 实现 | 验证 |
+|---|---|---|
+| `cgroup.Cgroup` | freeze/thaw/terminate（写 cgroup.freeze/cgroup.kill，拒绝根组与自身组） | import 通过 |
+| `preflight.probe_capabilities` | 真实探测 BTF/LSM/cgroup v2/内核配置/工具链 | 真实运行通过（全 supported，unprivileged_bpf_disabled=2） |
+| `guard.Guard` | capabilities/install/set_mode，FNV-1a，policy_version 32B 校验 | 单测通过（超长/非 ASCII 版本号、未知 action/mode 均拦截） |
+| `collector.Collector` | start/stop，事件对齐 schema 3.1 Event | **端到端通过**：真实采到 5 个 open 事件（路径/flags/ret/comm 完整） |
+| `bpf/guard_loader` | BPF LSM，map-in-map 双缓冲原子切换 | **端到端通过**：白名单写 rc=0，非白名单写 rc=1（EPERM） |
+
+### 9.3 map-in-map 原子切换（ABI §7 完整实现）
+
+- **方案**：4 个 `ARRAY_OF_MAPS` 外层表（`gen_target`/`gen_meta`/`gen_scope`/`gen_rules`），各 2 个槽位做双缓冲；`gg_active`（ARRAY）记录当前活跃槽位。
+- **切换**：一次 `update gg_active` 即完成整代切换（单点原子），四张表始终同代，无「先切规则再更新 meta」的窗口。
+- **验证输出**：`Generation built: target=6 meta=8 scope=10 rules=14` → `Gen slots filled for slot 0` → `ACTIVE GEN = 0 (atomic switch done)`。
+- **踩坑记录**：`__array(values, struct xxx_def)` 引用命名 struct 会导致 `can't determine value size for type [123]`（跨内联 BTF 引用失败）。改用**字节数组视图**（`__u8[56]`/`__u8[8]`/`__u8[16]`/`__u8[260]`）绕开，skeleton 正常生成。
+
+### 9.4 验证方法注意事项（重要）
+
+- **必须用受控 cgroup**：LSM 读自身 cgroup 会拦到 SSH 会话/加载器自己，导致环境卡死（连 pkill 都执行不了）。正确做法：`guard_loader <path> <cgroup_id>` 指定受控组，测试进程 `echo $$ > /sys/fs/cgroup/<group>/cgroup.procs`。
+- **stdout 在 SSH 管道下块缓冲**：BPF 加载器的 printf 看不到，需 `stdbuf -oL`。
+- **清理**：验证后必须 `pkill -9 -f guard_loader`，否则残留 LSM 会持续拦截。
+
+## 10. 阶段 5 边界核对（2026-12-01，全部阻断 ✅）
+
+在受控 cgroup 内，白名单放 `/tmp/ggb/allowed.txt`（允许写），目标为 `/tmp/ggb/target.txt`（不在白名单，应拒绝）。六种绕过手法实测：
+
+| 绕过手法 | 结果 | 证据 |
+|---|---|---|
+| 普通写 `echo > target` | **阻断** | rc=1，内容未变 |
+| O_TRUNC 截断 | **阻断** | rc=1，内容未变 |
+| 软链接写 | **阻断** | rc=1，内容未变 |
+| 硬链接写 | **阻断** | rc=1，内容未变 |
+| mmap 写 | **阻断** | rc=1，内容未变 |
+| rename 覆盖 | **阻断** | rc=1，内容未变 |
+| 对照：写白名单文件 | **允许** | rc=0，内容更新为 OK |
+
+结论：`target.txt` 始终保持 `original`；六种绕过路径均被 `file_open` 的写检查阻断。**未测项**：继承 fd（父进程传递的已打开句柄）、O_TMPFILE、跨挂载点 bind mount。这三项标记为未验证，不作为通过结论。
+
+## 11. 下一步（未完成，如实记录）
+
+- Collector 只采 `open`/`openat`，尚未区分 read/write 语义（需要解析 flags 或加 `vfs_read`/`vfs_write` 钩子）。
+- Guard 只覆盖 `file_open` 的写打开；`file_permission` 钩子未实现（阶段 5 的继承 fd 场景需要）。
+- `Guard.install` 的 Python 侧尚未与 C 加载器的双缓冲流程打通（当前 C 加载器是独立验证程序）。
+- 待 B 交付 §10 三项（PolicyBundle 字段名 / checksum 口径 / Capabilities+Bindings 样例）后，冻结完整 ABI 并联调。
+
+## 12. Guard 完整链路打通与关键修复（2026-12-01）
+
+### 12.1 最终架构
+
+`Python Guard.install() → export_rules() 生成 bundle → C 加载器解析 → 内层表构建 → gg_active 原子切换 → BPF LSM 裁决`
+
+- **Python 侧**（`guard/guard.py`）：校验 ABI 版本、policy_version、规则数，编译规则为哈希键，`export_rules()` 输出文本 bundle。
+- **C 侧**（`bpf/guard_loader_bundle.c`）：解析 bundle，用 `bpf_map_create` 构建 4 张内层表，填 `gen_*` 外层槽位，`update gg_active` 原子切换，attach LSM。
+- **验证结果**：写白名单 rc=0（允许）、写非白名单 rc=1（EPERM），文件内容正确。
+
+### 12.2 六个关键坑（真实调试所得，务必留存）
+
+1. **`bpf_d_path` 不能在 `file_permission` 调用**
+   - 报错：`helper call is not allowed in probe`
+   - 原因：内核 `bpf_d_path_allowed()` 白名单不含 file_permission hook
+   - **解法**：file_permission 改用 **inode + dev** 标识文件对象（`BPF_CORE_READ(file, f_inode, i_ino / i_sb, s_dev)`）
+
+2. **用户态 `st_dev` 与内核 `s_dev` 编码不同**
+   - 用户态 `st_dev=2050`（glibc new_encode_dev），内核 `s_dev=8388610`（MKDEV）
+   - **解法**：转换 `kdev = (major(st.st_dev) << 20) | minor(st.st_dev)`
+
+3. **`file_open` 里 `f_mode` 可能未初始化**
+   - 用 `file->f_mode & FMODE_WRITE` 会导致写操作被漏判（永不拦截）
+   - **解法**：改用 `file->f_flags & O_ACCMODE`，判断 `O_WRONLY(1)` / `O_RDWR(2)`
+
+4. **scope/rules 的 subject/resource 占位必须与内核查询一致**
+   - 内核态按 `(0,0)` 查 scope（单目标场景），若安装时存真实 hash 则永远查不到 → **全部放行**（静默失效，极危险）
+   - **解法**：单目标场景安装时统一写 `(0,0)`，真实 hash 仅用于审计
+
+5. **cgroup id 不能用 `stat` 的 st_ino**
+   - `stat -c %i` 与 `bpf_get_current_cgroup_id()` 在本内核上不一致（实测差 51）
+   - **解法**：用 `name_to_handle_at()` 取 kernfs handle 前 4 字节（== `kn->id`）
+
+6. **`bpf_printk`（trace_printk）有速率限制会丢包**
+   - 用 printk 做诊断会被限流，导致误判"hook 未触发"
+   - **解法**：诊断用 **BPF map 计数器**（`__sync_fetch_and_add`），用户态定时 dump
+
+### 12.3 file_permission 与继承 fd 验证
+
+- `file_open` 只拦"打开时"；已打开 fd（含继承 fd）的写由 `file_permission` 覆盖。
+- 验证方法：进程在 LSM attach **前** open 文件拿 fd → attach → 用旧 fd write。
+- 结果：白名单文件旧 fd 写成功、非白名单文件旧 fd 写被 `deny perm-write` 拦截。

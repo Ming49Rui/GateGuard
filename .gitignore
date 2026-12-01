@@ -34,3 +34,24 @@ artifacts/
 *.db
 *.db-wal
 *.db-shm
+
+# A 板块 BPF 编译产物（不入库）
+src/gateguard/bpf/*.bpf.o
+src/gateguard/bpf/*.skel.h
+src/gateguard/bpf/vmlinux.h
+src/gateguard/bpf/libbpf.a
+src/gateguard/bpf/libbpf.pc
+src/gateguard/bpf/guard_loader
+src/gateguard/bpf/staticobjs/
+src/gateguard/collector/*.bpf.o
+src/gateguard/collector/*.skel.h
+src/gateguard/collector/libbpf.a
+src/gateguard/collector/collector_loader
+01_A_系统构建/demo3_hash_key/lsm
+01_A_系统构建/demo3_hash_key/*.bpf.o
+01_A_系统构建/demo3_hash_key/*.skel.h
+01_A_系统构建/demo3_hash_key/vmlinux.h
+01_A_系统构建/demo3_hash_key/libbpf.a
+01_A_系统构建/demo3_hash_key/libbpf.pc
+01_A_系统构建/demo3_hash_key/staticobjs/
+src/gateguard/bpf/guard_loader_bundle
