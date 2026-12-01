@@ -1,0 +1,82 @@
+{
+  "contract_version": "B-recovery-1",
+  "created_at": "2026-12-01T00:00:10Z",
+  "error": null,
+  "evidence_kind": "fixture",
+  "evidence_refs": [
+    {
+      "id": "fixture:proof",
+      "path": "evidence/fixture-proof.json",
+      "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+      "version": "1"
+    }
+  ],
+  "history": [
+    {
+      "error": null,
+      "from": "detected",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "isolating",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "isolating",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "isolated",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "isolated",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "evidence_saved",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "evidence_saved",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "stopping",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "stopping",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "stopped",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "stopped",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "recovering",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "recovering",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "verifying",
+      "ts": "2026-12-01T00:00:13Z"
+    },
+    {
+      "error": null,
+      "from": "verifying",
+      "note": "Simulated transition; no process or filesystem action.",
+      "to": "restored",
+      "ts": "2026-12-01T00:00:13Z"
+    }
+  ],
+  "incident_id": "fixture:incident:1",
+  "instance_id": "fixture:collector:old",
+  "recovery_point_id": "fixture:snapshot:1",
+  "run_id": "fixture:run:recovery",
+  "schema_version": "3.1",
+  "service_id": "collector",
+  "state": "restored",
+  "trigger_event_id": null,
+  "trigger_type": "manual_test",
+  "updated_at": "2026-12-01T00:00:13Z"
+}

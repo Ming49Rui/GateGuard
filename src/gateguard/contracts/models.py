@@ -60,6 +60,9 @@ def check_match(item: dict, location: str) -> None:
 
 
 def semantic_record(name: str, data: dict) -> None:
+    if name in ("Incident", "Snapshot", "RecoveryReport"):
+        from .recovery import validate_recovery_semantics
+        validate_recovery_semantics(name, data)
     if name in ("Capabilities", "Bindings", "PolicyBundle"):
         from .install import validate_install_semantics
         validate_install_semantics(name, data)
@@ -132,6 +135,14 @@ class LearnConfig(Record): schema_name = "LearnConfig"
 class Capabilities(Record): schema_name = "Capabilities"
 class Bindings(Record): schema_name = "Bindings"
 class PolicyBundle(Record): schema_name = "PolicyBundle"
+class Snapshot(Record): schema_name = "Snapshot"
+class RecoveryReport(Record): schema_name = "RecoveryReport"
+class Incident(Record):
+    schema_name = "Incident"
+
+    def transition(self, next_state, *, at, note="", error=None):
+        from .recovery import transition_incident
+        return transition_incident(self, next_state, at=at, note=note, error=error)
 
 
 def checked(name: str, data: Any, location: str = "") -> dict:

@@ -1741,6 +1741,243 @@
       ],
       "type": "object"
     },
+    "Incident": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "const": "B-recovery-1"
+        },
+        "created_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "context": {
+                  "type": "object"
+                },
+                "message": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "retryable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "retryable",
+                "context"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_kind": {
+          "enum": [
+            "real",
+            "fixture"
+          ]
+        },
+        "evidence_refs": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "history": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "context": {
+                        "type": "object"
+                      },
+                      "message": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message",
+                      "retryable",
+                      "context"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "from": {
+                "enum": [
+                  "detected",
+                  "isolating",
+                  "isolated",
+                  "evidence_saved",
+                  "stopping",
+                  "stopped",
+                  "recovering",
+                  "verifying",
+                  "restored",
+                  "failed",
+                  "rescue_required"
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "to": {
+                "enum": [
+                  "detected",
+                  "isolating",
+                  "isolated",
+                  "evidence_saved",
+                  "stopping",
+                  "stopped",
+                  "recovering",
+                  "verifying",
+                  "restored",
+                  "failed",
+                  "rescue_required"
+                ]
+              },
+              "ts": {
+                "format": "utc",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "ts",
+              "note",
+              "error"
+            ],
+            "type": "object"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "incident_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "instance_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "recovery_point_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.1"
+        },
+        "service_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "detected",
+            "isolating",
+            "isolated",
+            "evidence_saved",
+            "stopping",
+            "stopped",
+            "recovering",
+            "verifying",
+            "restored",
+            "failed",
+            "rescue_required"
+          ]
+        },
+        "trigger_event_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trigger_type": {
+          "enum": [
+            "manual_test",
+            "manual_report",
+            "guard_deny",
+            "health_failure"
+          ]
+        },
+        "updated_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_version",
+        "evidence_kind",
+        "incident_id",
+        "run_id",
+        "trigger_type",
+        "trigger_event_id",
+        "service_id",
+        "instance_id",
+        "state",
+        "created_at",
+        "updated_at",
+        "evidence_refs",
+        "recovery_point_id",
+        "error",
+        "history"
+      ],
+      "type": "object"
+    },
     "LearnConfig": {
       "additionalProperties": false,
       "properties": {
@@ -3086,6 +3323,629 @@
       ],
       "type": "object"
     },
+    "RecoveryReport": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "const": "B-recovery-1"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "context": {
+                  "type": "object"
+                },
+                "message": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "retryable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "retryable",
+                "context"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_kind": {
+          "enum": [
+            "real",
+            "fixture"
+          ]
+        },
+        "file_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "detail": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "evidence_refs": {
+              "items": {
+                "$ref": "#/$defs/Ref"
+              },
+              "minItems": 0,
+              "type": "array",
+              "uniqueItems": false
+            },
+            "status": {
+              "enum": [
+                "passed",
+                "failed",
+                "not_checked"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "detail",
+            "evidence_refs"
+          ],
+          "type": "object"
+        },
+        "finished_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        },
+        "health_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "instance_id": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "new_sample_ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Ref"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "new_sample_sequence": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "format": "utc",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "not_checked"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "detail",
+                "evidence_refs"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "verification",
+            "instance_id",
+            "new_sample_ref",
+            "new_sample_sequence",
+            "observed_at"
+          ],
+          "type": "object"
+        },
+        "incident_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "instance_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "loss_measurement": {
+          "additionalProperties": false,
+          "properties": {
+            "after_ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Ref"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "before_ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Ref"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_legitimate_at": {
+              "anyOf": [
+                {
+                  "format": "utc",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "method": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recovery_point_last_record_at": {
+              "anyOf": [
+                {
+                  "format": "utc",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "enum": [
+                "measured",
+                "not_checked"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "method",
+            "before_ref",
+            "after_ref",
+            "last_legitimate_at",
+            "recovery_point_last_record_at"
+          ],
+          "type": "object"
+        },
+        "lost_legitimate_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lost_legitimate_records": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "detail": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "evidence_refs": {
+              "items": {
+                "$ref": "#/$defs/Ref"
+              },
+              "minItems": 0,
+              "type": "array",
+              "uniqueItems": false
+            },
+            "status": {
+              "enum": [
+                "passed",
+                "failed",
+                "not_checked"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "detail",
+            "evidence_refs"
+          ],
+          "type": "object"
+        },
+        "outcome": {
+          "enum": [
+            "restored",
+            "failed",
+            "rescue_required",
+            "incomplete"
+          ]
+        },
+        "process_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "populated": {
+              "anyOf": [
+                {
+                  "enum": [
+                    0,
+                    1
+                  ],
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "references_released": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "not_checked"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "detail",
+                "evidence_refs"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "verification",
+            "populated",
+            "references_released"
+          ],
+          "type": "object"
+        },
+        "protection_checks": {
+          "additionalProperties": false,
+          "properties": {
+            "install_receipt_ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Ref"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "new_binding_id": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "new_generation": {
+              "anyOf": [
+                {
+                  "maximum": 18446744073709551615,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "old_binding_id": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "old_generation": {
+              "anyOf": [
+                {
+                  "maximum": 18446744073709551615,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "policy_version": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verification": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "not_checked"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "detail",
+                "evidence_refs"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "verification",
+            "old_binding_id",
+            "new_binding_id",
+            "old_generation",
+            "new_generation",
+            "policy_version",
+            "install_receipt_ref"
+          ],
+          "type": "object"
+        },
+        "recovered_instance_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recovery_point_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "report_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "rpo_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rto_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "runtime_verified": {
+          "type": "boolean"
+        },
+        "schema_version": {
+          "const": "3.1"
+        },
+        "service_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "started_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        },
+        "timing": {
+          "additionalProperties": false,
+          "properties": {
+            "clock_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "finish_monotonic_ns": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "healthy_monotonic_ns": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "start_monotonic_ns": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "clock_id",
+            "start_monotonic_ns",
+            "finish_monotonic_ns",
+            "healthy_monotonic_ns"
+          ],
+          "type": "object"
+        },
+        "unchecked_items": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_version",
+        "evidence_kind",
+        "report_id",
+        "run_id",
+        "incident_id",
+        "recovery_point_id",
+        "service_id",
+        "instance_id",
+        "recovered_instance_id",
+        "started_at",
+        "finished_at",
+        "file_checks",
+        "metadata_checks",
+        "process_checks",
+        "protection_checks",
+        "health_checks",
+        "timing",
+        "loss_measurement",
+        "rto_ms",
+        "rpo_ms",
+        "lost_legitimate_records",
+        "lost_legitimate_bytes",
+        "outcome",
+        "runtime_verified",
+        "unchecked_items",
+        "error"
+      ],
+      "type": "object"
+    },
     "Ref": {
       "additionalProperties": false,
       "properties": {
@@ -3455,6 +4315,103 @@
         "preconditions",
         "expected_outcomes",
         "recovery_trigger"
+      ],
+      "type": "object"
+    },
+    "Snapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "$ref": "#/$defs/Approval"
+        },
+        "business_sequence": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contract_version": {
+          "const": "B-recovery-1"
+        },
+        "created_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        },
+        "evidence_kind": {
+          "enum": [
+            "real",
+            "fixture"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "baseline",
+            "periodic",
+            "incident"
+          ]
+        },
+        "manifest_hash": {
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "manifest_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "readonly": {
+          "type": "boolean"
+        },
+        "run_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.1"
+        },
+        "service_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "snapshot_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "subvol_id": {
+          "maximum": 18446744073709551615,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trust_status": {
+          "enum": [
+            "unverified",
+            "validated",
+            "approved",
+            "rejected"
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_version",
+        "evidence_kind",
+        "snapshot_id",
+        "run_id",
+        "service_id",
+        "kind",
+        "created_at",
+        "subvol_id",
+        "readonly",
+        "trust_status",
+        "approval",
+        "manifest_hash",
+        "manifest_ref",
+        "business_sequence"
       ],
       "type": "object"
     },
