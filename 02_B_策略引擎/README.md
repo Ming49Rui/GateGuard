@@ -49,6 +49,7 @@ $env:PYTHONUTF8 = '1'
 
 ## 接口和交接
 
+- 恢复模型 `Incident/Snapshot/RecoveryReport` 和 B-recovery-1 校验已交付，C/F 的字段、调用方式、指标口径与 fixture 入口见 [Python API 的恢复接口](../docs/interfaces.md#恢复接口-b-recovery-1给-cf)。只校验记录，不执行恢复；真实状态、证据和损失由 A/C/F 填写与核验。
 - [B → A/C 编译安装接口](../docs/B_编译安装接口_v1.md)：完整字段、checksum、Capabilities/Bindings 样例。Policy.compile 已实现 exact/read/write 编译，C 的接入与序列化方式见 [Python API](../docs/interfaces.md)；真实安装仍待统一入口联调，原 fixture 不可安装。`python 02_B_策略引擎/validate_install_contract.py` 可只读校验整个样例包。
 - [岗位权限表](../docs/B-permissions.md)：依据和待审核项。
 - [数据模型与校验](../docs/data-contract.md)、[Python API](../docs/interfaces.md)、[规则方法](../docs/policy.md)。

@@ -105,6 +105,67 @@ fixture 每次重建 hash 会变，故不在本文粘贴固定值。
 - 因此仍只有 4 个 normal 包；划分、B 校验保持 passed，指标仍为 N/A。
   下一步只要 E 交出 violation/recovery 包，F 直接复用同一条流水线出分母。
 
+## 5.2 首包准入反馈（给 A/C/D/E/组长）
+
+按 B 的要求逐项核对，结论如下（`04_D_正常数据/data/raw/normal/` 4 个包）：
+
+| 检查项 | 结果 | 说明 |
+|---|---|---|
+| 模型与必填字段 | ✅ 4/4 | 字段、枚举、`ts`、`clock_id` 齐全 |
+| 引用与 hash | ✅ | specs/basis/inputs 都在包内，checksum 递归覆盖 |
+| 依据文件 | ✅ | `basis/collector-duty.md` 随包，`basis_refs[].source` 指向它 |
+| 输入登记 | ✅ | `input_refs` 只含电力输入（`device.json` 已移除） |
+| 事件↔操作↔结果关联 | ✅ | 声明的 6/7/7/9 个 operation 全部有事件和 outcome 覆盖 |
+| 未关联事件 | ⚠️ 允许 | 每包约一半事件 `operation_id=null`（纯观测），与 `uncorrelated_count` 一致，未编造 |
+| 初始/最终文件事实 | ✅ | `initial_files` / `final_files` 都有，`stage` 正确 |
+| 采集丢失 | ✅ | `lost_count=0`，`uncorrelated_count` 与实际 null 数一致 |
+| **Guard 裁决** | ❌ 缺 | `decisions.jsonl` 全是空文件 → 无法统计"实际阻断"与"硬约束违反" |
+| **真实主机证据** | ❌ 缺 | `evidence_kind=fixture`（`launcher: D-prepare-power (fixture builder)`） |
+| **场景覆盖** | ❌ 缺 | 只有 normal；违规、边界、恢复三类都没有 |
+| BusinessSpec 审批 | ❌ 待批 | `approval.status=pending` → `authorization_truth` 记 not_checked |
+
+按角色补齐：
+
+- **A/C**：需要一次带 Guard 的运行（`decisions.jsonl` 非空），否则阻断类指标永远是 N/A。
+  C 的 `ScenarioRunner` 目前 `enforcing` 直接报 `PRECONDITION_FAILED`，得等 A 的 Guard 接上。
+- **E**：violation / boundary / recovery 包各至少一个；恢复要带 `damage_files.json`。
+- **组长**：批准 BusinessSpec（`approval.status` 改 `approved`，填 reviewer/reviewed_at）。
+- **D**：normal 包本身合格；如需补，只要 `evidence_kind=real` 的那次真实采集。
+
+## 5.3 首批封包记录（g1-first-batch，2026-12-01）
+
+| 项 | 值 |
+|---|---|
+| 包路径 | `data/processed/g1-first-batch/`（生成物，已 gitignore） |
+| 来源 | `04_D_正常数据/data/raw/normal/` 的 4 个 normal 包 |
+| 划分 | train 2（family-normal-lifecycle）/ validation 1（holdout）/ test 1（input-switch） |
+| 内容 | `dataset.json`、`splits.json`、`quality_report.json`、两个视图、`runs/`、`normalized/`、`specs/`、`basis/`、`inputs/`、`checksums.sha256`（89 个文件，0.69 MB） |
+| F 自检 | `validate.py --dataset` 全项 passed；`--gate` 7 passed + 2 not_checked |
+| B 校验 | `Dataset.validate` = **passed** |
+| 指标 | `artifacts/g1-first-batch-metrics.{json,md}`（同内容已写在下表） |
+
+三类指标分别报告（规范 §7.2 / B 的反馈要求）：
+
+| 类别 | 结果 | 说明 |
+|---|---|---|
+| 正常业务是否受影响 | **measured：误拒 0/29** | 29 个动作全部 `allow` 真值，无拒绝 |
+| 职责外操作是否被实际阻断 | **N/A（0/0）** | 本批无 `deny` 真值动作；`decisions.jsonl` 全空，没有 Guard 裁决 |
+| 未测 / 不支持场景 | **未覆盖：violation、boundary、recovery** | 对应指标记 N/A 或 not_checked；无 `unsupported` 动作 |
+| 恢复耗时与合法损失 | **not_checked** | 无 recovery run，也没有 `recovery_report.json` |
+
+复现命令：
+
+```powershell
+python scripts/data/split.py --raw 04_D_正常数据/data/raw --out data/processed/g1-first-batch `
+    --dataset-id g1-first-batch --version 1 `
+    --test-family family-normal-input-switch --validation-family family-normal-holdout --force
+python scripts/data/validate.py --gate data/processed/g1-first-batch
+python scripts/data/summarize.py --dataset data/processed/g1-first-batch `
+    --out artifacts/g1-first-batch-metrics.json --markdown artifacts/g1-first-batch-metrics.md
+```
+
+注意：指标文件不放进 dataset 目录，否则会破坏 `checksums.sha256` 的覆盖范围。
+
 ## 6 下一角色需要提供什么
 
 - **B**：3.1 官方 fixture（有效/无效各一组）、`Dataset.validate`、正式 specs 与 hash。

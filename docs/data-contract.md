@@ -41,4 +41,4 @@ passed 只表示本工具所列结构/一致性检查通过。它不证明现场
 
 ## 尚未完成的能力
 
-2026-12-01 后续已补齐 Capabilities/Bindings/PolicyBundle 的模型、checksum、fixture 及 exact 的 Policy.compile，见 [当前接口说明](interfaces.md)。没有改写旧 raw 或全局数据 schema 版本。真实 Linux 联合安装、Incident/Snapshot/RecoveryReport 的完整校验、目录规则和 SQLite 尚未完成。恢复数据当前仅检查已有文件事实结构，不验收恢复结果。不支持的调用不会返回安装或恢复成功。
+2026-12-01 后续已补齐 Capabilities/Bindings/PolicyBundle、exact 编译，以及 Incident/Snapshot/RecoveryReport 的 B-recovery-1 模型、状态/证据/指标一致性校验和独立恢复包校验入口，见 [当前接口说明](interfaces.md)。没有改写旧 raw 或全局 schema 版本；旧 Dataset.validate 未自动改成新恢复包准入器，C/F 需显式调用 validate_recovery_package。真实 Linux 联合安装/恢复、目录规则和 SQLite 尚待完成；数据校验不验收现场恢复结果。

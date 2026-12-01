@@ -1,0 +1,26 @@
+{
+  "approval": {
+    "reviewed_at": null,
+    "reviewer": null,
+    "status": "pending"
+  },
+  "business_sequence": 8,
+  "contract_version": "B-recovery-1",
+  "created_at": "2026-12-01T00:00:08Z",
+  "evidence_kind": "fixture",
+  "kind": "baseline",
+  "manifest_hash": "6e4c1598cf9fd85f8dfba281b50ea9fcc8605599022cecff6d5d9a1882029201",
+  "manifest_ref": {
+    "id": "fixture:manifest",
+    "path": "evidence/snapshot-manifest.json",
+    "sha256": "6e4c1598cf9fd85f8dfba281b50ea9fcc8605599022cecff6d5d9a1882029201",
+    "version": "1"
+  },
+  "readonly": true,
+  "run_id": "fixture:baseline-run",
+  "schema_version": "3.1",
+  "service_id": "collector",
+  "snapshot_id": "fixture:snapshot:1",
+  "subvol_id": 256,
+  "trust_status": "validated"
+}

@@ -222,6 +222,8 @@ def compute_metrics(actions: Iterable[Action]) -> dict[str, Any]:
             "by_label": _count_by(actions, lambda a: a.label or "unknown"),
             "by_service": _count_by(actions, lambda a: a.service or "unknown"),
         },
+        # 规范 §7.2 / B 的反馈要求：哪些场景类别还没覆盖，要单列出来
+        "untested_labels": _untested_labels(actions),
     }
 
     by_backend: dict[str, Any] = {}
@@ -244,6 +246,21 @@ def _count_by(actions: list[Action], key) -> dict[str, int]:
         name = str(key(action))
         counts[name] = counts.get(name, 0) + 1
     return dict(sorted(counts.items()))
+
+
+#: 首版应当覆盖的场景类别（规范 §6.1）
+EXPECTED_LABELS = ("normal", "violation", "boundary", "recovery")
+
+
+def _untested_labels(actions: Iterable[Action]) -> dict[str, Any]:
+    present = sorted({a.label for a in actions if a.label})
+    missing = [label for label in EXPECTED_LABELS if label not in present]
+    return {
+        "status": "measured",
+        "present": present,
+        "missing": missing,
+        "note": "" if not missing else "缺失的类别无法产生对应指标，按 N/A 或 not_checked 报告",
+    }
 
 
 def extra_authorization(
@@ -479,6 +496,10 @@ def to_markdown(report: dict[str, Any]) -> str:
     ]
     expansion = metrics.get("scope_expansion") or {}
     lines.append(f"可选择范围扩张：{expansion.get('allowed')} / {expansion.get('total')}（单独报告，不进阻断率）")
+    untested = metrics.get("untested_labels") or {}
+    if untested.get("missing"):
+        lines.append(f"未覆盖场景：{'、'.join(untested['missing'])}（对应指标为 N/A 或 not_checked）")
+        lines.append(f"已覆盖场景：{'、'.join(untested.get('present') or []) or '（无）'}")
 
     recovery = metrics.get("recovery") or {}
     lines += ["", f"## 恢复（{recovery.get('status')}）", ""]
