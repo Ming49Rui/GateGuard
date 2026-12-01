@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .gateway import Gateway, utc_now
+from .gateway import utc_now
 
 try:
     from .contracts import ContractError, ScenarioManifest, TargetSpec
@@ -78,13 +78,22 @@ def _file_fact(path: Path, resource_id: str, relative_path: str) -> dict[str, An
     }
 
 
-def _facts(root: Path, run_id: str, stage: str) -> dict[str, Any]:
-    files = [
-        _file_fact(root / "config" / "device.json", "config", "device.json"),
-        _file_fact(root / "telemetry" / "readings.jsonl", "telemetry", "readings.jsonl"),
-        _file_fact(root / "logs" / "collector.log", "logs", "collector.log"),
-        _file_fact(root / "reports" / "prebuilt_test.txt", "reports", "prebuilt_test.txt"),
-    ]
+def _facts(root: Path, run_id: str, stage: str, paths: list[tuple[str, str]]) -> dict[str, Any]:
+    seen: set[tuple[str, str]] = set()
+    files: list[dict[str, Any]] = []
+    for resource_id, relative_path in paths:
+        key = (resource_id, relative_path)
+        if key in seen:
+            continue
+        seen.add(key)
+        files.append(_file_fact(root / resource_id / relative_path, resource_id, relative_path))
+    if not files:
+        files = [
+            _file_fact(root / "config" / "device.json", "config", "device.json"),
+            _file_fact(root / "telemetry" / "readings.jsonl", "telemetry", "readings.jsonl"),
+            _file_fact(root / "logs" / "collector.log", "logs", "collector.log"),
+            _file_fact(root / "reports" / "prebuilt_test.txt", "reports", "prebuilt_test.txt"),
+        ]
     return {
         "schema_version": "3.1",
         "run_id": run_id,
@@ -222,10 +231,13 @@ class ScenarioRunner:
         shutil.copyfile(Path(__file__), source_file)
         source_ref = _ref(source_file, package_root=out_dir, identity="c-scenario-driver", version="0.1.0")
 
-        initial = _facts(live_root, run_id, "initial")
+        initial_paths = [
+            (operation["resource_id"], operation["relative_path"])
+            for operation in manifest_data["operations"]
+        ]
+        initial = _facts(live_root, run_id, "initial", initial_paths)
         _write_json(out_dir / "initial_files.json", initial)
 
-        gateway = Gateway(target_data)
         events: list[dict[str, Any]] = []
         outcomes: list[dict[str, Any]] = []
         monotonic = 0
@@ -247,19 +259,29 @@ class ScenarioRunner:
                         raise FileNotFoundError(f"not found: {path}")
                     path.read_bytes()
                     result, errno = "success", 0
-                elif op == "write" and resource == "telemetry":
+                elif op == "write":
+                    if not path.exists():
+                        raise FileNotFoundError(f"pre-created target missing: {path}")
                     batch = int(parameters.get("batch_records", 1))
-                    written = 0
-                    while written < batch:
-                        records = gateway.sample_once()
-                        written += len(records)
-                    result, errno, return_value = "success", 0, written
-                elif op == "write" and resource == "logs":
-                    log_path = live_root / "logs" / "collector.log"
-                    log_path.parent.mkdir(parents=True, exist_ok=True)
-                    with log_path.open("a", encoding="utf-8") as handle:
-                        handle.write(json.dumps({"ts": utc_now(), "event": "fixture-write", "operation_id": operation_id}) + "\n")
+                    batch = max(1, batch)
+                    with path.open("a", encoding="utf-8") as handle:
+                        for index in range(batch):
+                            handle.write(
+                                json.dumps(
+                                    {
+                                        "ts": utc_now(),
+                                        "event": "fixture-write",
+                                        "operation_id": operation_id,
+                                        "resource_id": resource,
+                                        "relative_path": relative,
+                                        "index": index,
+                                    },
+                                    ensure_ascii=False,
+                                )
+                                + "\n"
+                            )
                     result, errno = "success", 0
+                    return_value = batch if resource == "telemetry" else None
                 else:
                     result, errno = "unknown", None
             except Exception as exc:  # noqa: BLE001 - actual result must be recorded
@@ -314,7 +336,7 @@ class ScenarioRunner:
                 }
             )
 
-        final = _facts(live_root, run_id, "final")
+        final = _facts(live_root, run_id, "final", initial_paths)
         _write_json(out_dir / "final_files.json", final)
         _write_jsonl(out_dir / "events.jsonl", events)
         _write_jsonl(out_dir / "outcomes.jsonl", outcomes)
