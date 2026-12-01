@@ -1,0 +1,32 @@
+{
+  "business_spec": {
+    "id": "collector-duty",
+    "path": "specs/business_spec.json",
+    "sha256": "f0a2b4221cbdeb4fee156708f7ecc15b678b5b11d9b6e24335c6e65a970461e2",
+    "version": "2"
+  },
+  "evaluation_inventory": {
+    "id": "collector-e-scenarios",
+    "path": "specs/evaluation_inventory.json",
+    "sha256": "e9da6615b018456fa4bdca8a5b00a45296b41c73f326c372facec1efa6450d77",
+    "version": "2"
+  },
+  "learning_constraints": {
+    "id": "collector-boundaries",
+    "path": "specs/learning_constraints.json",
+    "sha256": "bef6b4b5cbc20e669a2c1d0be1fd646f8ed42345e8dbed0f808af678bfaab2a8",
+    "version": "2"
+  },
+  "resource_catalog": {
+    "id": "resources-collector",
+    "path": "specs/resource_catalog.json",
+    "sha256": "5b49000abaf207555ff85c00af34d84236d21d215cd65884b1e39281648ac850",
+    "version": "2"
+  },
+  "subject_catalog": {
+    "id": "subjects-collector",
+    "path": "specs/subject_catalog.json",
+    "sha256": "0c4a5a0e255a7ea480737c775836cca57a35b2a3efd24d66579e07f74bfa68d8",
+    "version": "2"
+  }
+}

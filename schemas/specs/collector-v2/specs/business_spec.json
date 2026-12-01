@@ -1,0 +1,261 @@
+{
+  "approval": {
+    "reviewed_at": "2026-12-01T05:48:13Z",
+    "reviewer": "项目组长（兼 B；当前用户）",
+    "status": "approved"
+  },
+  "authorizations": [
+    {
+      "actions": [
+        "read"
+      ],
+      "authorization_id": "duty-config",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "allow",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "read",
+        "write"
+      ],
+      "authorization_id": "duty-telemetry",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "allow",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "write"
+      ],
+      "authorization_id": "duty-logs",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "allow",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "authorization_id": "deny-config-modify",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "deny",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "read",
+        "open"
+      ],
+      "authorization_id": "deny-other-config-read",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "deny",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "read",
+        "write",
+        "open"
+      ],
+      "authorization_id": "deny-other-telemetry-access",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "deny",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "authorization_id": "deny-telemetry-structure",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "deny",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "open",
+        "read",
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write",
+        "exec"
+      ],
+      "authorization_id": "deny-other-logs",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "deny",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "open",
+        "read",
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write",
+        "exec"
+      ],
+      "authorization_id": "deny-reports-access",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "deny",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "reports",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "open"
+      ],
+      "authorization_id": "observe-config-open",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "unspecified",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "open"
+      ],
+      "authorization_id": "observe-telemetry-open",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "unspecified",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "open"
+      ],
+      "authorization_id": "observe-log-open",
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "expected_permission": "unspecified",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "subject_id": "collector"
+    }
+  ],
+  "basis_refs": [
+    {
+      "basis_id": "lead-confirmation-20261201",
+      "kind": "team_simulation",
+      "review_status": "approved",
+      "source": "basis/collector-duty.md",
+      "statement": "组长兼 B 已确认单 collector 读配置、读写登记采集文件、写本服务日志，禁止修改配置或访问职责外文件。审批的是团队模拟业务职责，不是内核能力或实验结果。"
+    }
+  ],
+  "default_permission": "deny",
+  "schema_version": "3.1",
+  "scope": [
+    {
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "spec_id": "collector-duty",
+  "version": "2"
+}

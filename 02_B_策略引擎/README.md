@@ -2,6 +2,12 @@
 
 2026-12-01 首批实现 B-0.1.0，数据 schema 3.1。已实现已使用的共同模型/校验，以及精确规则生成、判断、来源解释和正常记录回放。目录归纳与 A/C 内核编译联调属于后续阶段。
 
+## 当前正式业务依据
+
+组长（兼 B）已确认的独立业务规格为 **collector-duty / version 2**，数据 schema 仍为 3.1。见 [E 权限依据交接](../docs/E_权限依据交接.md)与[正式 BusinessSpec](../schemas/specs/collector-v2/specs/business_spec.json)。它有 12 个授权/观察条目、15 个 E 场景对照；真实运行和能力未验证。旧 make_demo 继续生成 pending 的 fixture，不自动继承审批。
+
+检查规格发布包：先设置下文 PYTHONPATH，再运行 `python 02_B_策略引擎/validate_specs.py`。此命令不执行场景。
+
 ## 现在能看到什么
 
 演示使用一个 collector：读配置、写采集数据和自己的日志生成三条精确规则；写配置得到离线 deny。unknown 记录不产生权限。规则保持 candidate/pending，所有样例为 fixture，enforced=false，没有连接设备或执行 Linux 限权/恢复。

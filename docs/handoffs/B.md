@@ -2,6 +2,12 @@
 
 日期 2026-12-01；实现 B-0.1.0；schema 3.1。范围为用户确认的第 1—3 阶段：权限表草案、共同模型/校验、精确规则生成/判断/解释/正常回放。
 
+## 2026-12-01 后续：业务依据版本 2
+
+用户已明确兼任组长/B 并确认权限边界。本次在 `schemas/specs/collector-v2/` 发布 approved 的 BusinessSpec 版本 2、完整配套规格/hash和 15 个 E 场景引用；见 [E 交接文件](../E_权限依据交接.md)。下方首批 fixture 的 pending 和未测记录保持为历史事实，不回填审批。C 的真实动作、A 的能力及正式策略安装/恢复仍待验证。
+
+版本 2 保留 duty-config/duty-telemetry/duty-logs，并给禁止项新增编号；本版采集允许项只涵盖 readings.jsonl。原始 open 与写权限请求分别处理，别名须真实对象证据。
+
 ## 文件和入口
 
 - src/gateguard/contracts/：模型、Schema 定义、错误、包读取和 Dataset.validate。
@@ -42,3 +48,13 @@
 - 演示产物在上述 tmp 路径，`policy/provenance.json` 记录本批 9 个模块的 hash 与输入 hash。保留测试行为没有进入解析文件清单。
 - 13 个 Python 文件语法检查、125 处本地文档链接检查及差异空白检查通过；scripts/data 和 .gitignore 的 git diff 为空。
 - 最终状态为离线 candidate，fixture_only=true，业务权限仍待人工审核；Linux/真实业务/恢复未测。
+
+## 业务规格版本 2 的实际验证
+
+- 已先将干净工作树从 7995d45 快进到已获取的 origin/main 1e83453（D/F 更新），再整理本批 B 交付；没有创建提交或推送。
+- `python 02_B_策略引擎/validate_specs.py` 退出 0：5 份规格、12 个授权/观察条目、15 个 E 场景互证通过。业务版本 2、数据 schema 3.1、业务审批 approved；运行和能力未验证。
+- `python -m unittest discover -s tests/b -p test_specs.py -v`：新增 11 项全部通过。
+- `python -m unittest discover -s tests/b -v`：49 项，48 通过、1 项因主机无法创建软链接跳过，0 失败/错误，退出 0。
+- 给 E 的分发包为 artifacts/specifications/GateGuard_给E的权限依据包_v2.zip，含 14 个文件。已检查 ZIP CRC、解压路径并对解压后的规格重新校验，结果 passed。ZIP 为可再生成的分发产物，规范源文件在 schemas/specs/collector-v2/。
+- E 的旧/继承 fd、域内路径别名、raw open 与写权限分离要求见 E_权限依据交接.md；V-02 仍需打开意图映射，B-03/B-04 等仍需实际对象证据。业务 deny 不因后端不支持而改写。
+- 本批没有手工修改 A/C/E/F 程序或旧 raw。正式业务规格不会使旧 fixture 自动获得审批；机器字段和实际运行结果仍分开验收。
