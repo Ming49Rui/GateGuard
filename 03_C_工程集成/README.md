@@ -40,10 +40,11 @@ C 的代码按 00 的所有权放在仓库根，不复制到本目录；从这�
 | 模拟网关包装 | [examples/power_gateway/](../examples/power_gateway/) |
 | 沙箱/预建脚本 | [scripts/setup_sandbox.sh](../scripts/setup_sandbox.sh)、[scripts/setup_live_tree.sh](../scripts/setup_live_tree.sh) |
 | 真实 TargetSpec 登记 | [scripts/register_target.py](../scripts/register_target.py) |
+| GuardAdapter / policy install | [src/gateguard/enforcing.py](../src/gateguard/enforcing.py)、[docs/notes/C-guard-adapter.md](../docs/notes/C-guard-adapter.md) |
 | systemd/部署 | [deploy/](../deploy/) |
 | C 测试 | [tests/](../tests/) |
 | 交接记录 | [docs/handoffs/C.md](../docs/handoffs/C.md) |
 
-当前分支：`c/collector-fixture-panel`。  
-当前状态：fixture collector/scenario/panel 可跑；真实 Collector、cgroup、enforcing 和恢复仍等 A/B 接口。
+当前分支：`main`。
+当前状态：fixture collector/scenario/panel 可跑；`policy install` 已接 B `Policy.compile` 和 A `Guard`，但真实安装需要同一轮生成的 approved Profile + real Capabilities/Bindings + root；`scenario run --mode enforcing` 尚未接统一真实入口。
 

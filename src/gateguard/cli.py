@@ -201,14 +201,38 @@ def cmd_policy_install(args: argparse.Namespace) -> int:
     if not _require_linux():
         _print(_error("PLATFORM_UNSUPPORTED", "policy install is Linux-only."))
         return EXIT_UNSUPPORTED
-    _print(
-        _error(
-            "CAPABILITY_UNSUPPORTED",
-            "Policy.compile/Guard.install is not wired; A/B must publish map ABI and bindings first.",
-            context={"profile": args.profile, "target": args.target},
+    if not args.bindings or not args.capabilities:
+        _print(
+            _error(
+                "PRECONDITION_FAILED",
+                "policy install needs --bindings and --capabilities from a real target registration.",
+                context={"profile": args.profile, "target": args.target},
+            )
         )
-    )
-    return EXIT_UNSUPPORTED
+        return EXIT_PRECONDITION
+
+    from .enforcing import GuardAdapter
+    from .contracts import ContractError
+    from .guard import GuardError
+
+    try:
+        result = GuardAdapter().compile_and_install(
+            args.profile,
+            args.capabilities,
+            args.bindings,
+            args.out,
+            install=not args.dry_run,
+            mode=args.mode,
+        )
+    except (ContractError, GuardError) as exc:
+        _print(_error("PRECONDITION_FAILED", str(exc), context={"profile": args.profile}))
+        return EXIT_PRECONDITION
+
+    _print(result)
+    if args.dry_run:
+        return EXIT_OK
+    install = result.get("install") or {}
+    return EXIT_OK if install.get("installed") else EXIT_PRECONDITION
 
 
 def cmd_mode_set(args: argparse.Namespace) -> int:
@@ -365,9 +389,14 @@ def build_parser() -> argparse.ArgumentParser:
     learn.add_argument("--out", required=True)
     learn.set_defaults(func=cmd_policy_learn)
 
-    install = policy_sub.add_parser("install", help="install a profile (requires A/B ABI)")
+    install = policy_sub.add_parser("install", help="compile+install an approved profile")
     install.add_argument("--profile", required=True)
     install.add_argument("--target", required=True)
+    install.add_argument("--bindings", required=True)
+    install.add_argument("--capabilities", required=True)
+    install.add_argument("--out", default="runs/policy-install")
+    install.add_argument("--mode", choices=("learning", "permissive", "enforcing"), default="enforcing")
+    install.add_argument("--dry-run", action="store_true", help="compile only; do not touch the kernel")
     install.set_defaults(func=cmd_policy_install)
 
     mode = sub.add_parser("mode", help="set guard mode (requires A)")
