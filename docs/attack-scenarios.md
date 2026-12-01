@@ -139,7 +139,7 @@ V-01/V-02 的两处特殊处理（依 [B→E 修正说明](notes/B-E-authorizati
 | 3.1 模型/Schema/正反 fixture、`Dataset.validate`、`ScenarioManifest` | B | **已发布**（B-0.1.0，`src/gateguard/contracts/`、`schemas/`），见 [接口文档](interfaces.md) 与 [B 交接](handoffs/B.md) |
 | BusinessSpec 的 `authorization_id` 与完整 `spec_refs` | B + 组长 | **已发布并审批**：`collector-v2`（`collector-duty` v2、`approved`、12 条授权、15 场景对照、发布基线 `1e83453`），见 [E 权限依据交接](E_权限依据交接.md) |
 | 独立规格包自检 | B | `02_B_策略引擎/validate_specs.py` 已提供；预期 status=passed、12 授权、15 对照；退出 2 表示有错 |
-| `scenario run` 入口、TargetSpec（含 `launch_info`）、沙箱与预建文件 | C | 未实现 |
+| `scenario run` 入口、TargetSpec（含 `launch_info`）、沙箱与预建文件 | C | 入口已交付但仅 fixture（`enforcing` 返回 `CAPABILITY_UNSUPPORTED`）；`TargetSpec` 样例 `cgroup_id`/`pid` 为 null、`launcher=C-fixture-driver`；`baseline.json` 无 `sandbox_id` |
 | Capabilities（逐动作支持状态）、打开意图映射、对象/别名解析、R07 用例审阅 | A | 未实测，B-01/B-02/B-03/B-04/B-07 的后端定论待此 |
 | 质检/划分工具与 fixture 结构 | F | [测试计划](test-plan.md) 与 3.1 处理代码已就绪 |
 
@@ -148,6 +148,6 @@ V-01/V-02 的两处特殊处理（依 [B→E 修正说明](notes/B-E-authorizati
 - **已完成**：15 个场景的 `authorization_id`、完整 `spec_refs`、整数 `seed` 已按 `collector-v2` 填入本文与 [E README](../05_E_异常数据/README.md)；B 指出的 6 处草稿问题已修正。
 - **已落地**：`data/manifests/` 下 15 条正式 manifest（见[索引](../data/manifests/README.md)），全部通过 `ScenarioManifest` 结构+语义校验；`sandbox_id` 为 `PENDING_C_REGISTERED_SANDBOX` 占位，待 C 的登记值替换。本文仍是场景蓝本，manifest 是设计输入、不是 run 包。
 - **仍未落地**：`data/attacks/`、`scripts/attack/`、`data/raw/` 下的真实 run 包、`docs/handoffs/E.md`。
-- **仍缺前置**：C 的 `scenario run` 入口 / TargetSpec / 沙箱、A 的 Capabilities 与打开意图映射、恢复链路（Incident/RecoveryReport）。业务审批 `approved` 不等于 `runtime_verified`、`policy_installed` 或 `evaluation_frozen`（发布清单三者均为 false / 未冻结）。
+- **仍缺前置**：C 的真实入口与登记沙箱（当前 `scenario run` 的 `control`/`fixture` 是同一 fixture driver，产物 `evidence_kind=fixture`，不能当作对照或执行证据）、A 的 Capabilities 与打开意图映射、恢复链路（Incident/RecoveryReport）。业务审批 `approved` 不等于 `runtime_verified`、`policy_installed` 或 `evaluation_frozen`（发布清单三者均为 false / 未冻结）。
 - **口径提醒**：`e_scenario_basis.json` 的 `readiness=authorization_ready` 只表示授权依据齐全；`requires_writable_fd_control`、`requires_object_binding`、`requires_open_intent_mapping` 等状态说明真实前置仍待验证。
 - 可用 F 的 `run-v1` / `run-b1` / `run-r1` fixture 对照字段结构，但它们是管道自测样例，不是 E 的真实数据，不得用于阻断或恢复统计；发布包的 `collector-v2` 只含规格，不是 dataset。
