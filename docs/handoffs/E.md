@@ -116,3 +116,19 @@ C 的 fixture driver 只实现 5 种分支，导致 15 条里大部分"成功"�
 **给组长**
 
 模块自测（本文件的第 5 节"已检查"）与项目联合验收分开记录：本文所有结论均属前者。
+
+## 8. E5 恢复的字段对接（B-recovery-1，2026-12-01）
+
+B 已交付 `schemas/fixtures/recovery-v1/`（`contract_version=B-recovery-1`，样例全部 `evidence_kind=fixture`、`runtime_verified=false`）。E 在真实恢复实验里负责提供下列**独立数据**，不负责生成 `RecoveryReport` 本体：
+
+| `RecoveryReport` 字段 | E 提供什么 | 来源 |
+|---|---|---|
+| `file_checks` | 恢复后 `config/telemetry/logs/reports` 的文件事实（存在性、size、`content_sha256`） | 恢复后重新快照，与 `initial_files.json`、`damage_files.json` 三方对照 |
+| `health_checks.new_sample_sequence` | 恢复后新采样序号必须**大于**恢复点序号 | R-02 的采样记录 |
+| `lost_legitimate_records` / `lost_legitimate_bytes` | 按业务序号缺口计算，未知记 `null`、**不写 0** | `initial` 最大序号 − 恢复后首条序号 |
+| `evidence_refs` | 被损坏文件的前后 hash 与损坏方法说明 | `damage_files.json`（`scripts/attack/make_damage.py` 生成） |
+| `unchecked_items` | 未测项如实列出（如跨挂载点、bind mount、多实例） | 实验记录 |
+
+E 不填 `rto_ms` / `rpo_ms` / `protection_checks` / `process_checks`：这些依赖 C 的停服切卷时序与 A 的 Guard 安装回执。
+
+`schemas/fixtures/recovery-v1/README.txt` 明确写了"Snapshot 为 validated fixture、`validate_recovery_point` 必须拒绝它用于真实执行"——所以 E 的 R-01 不能引用该 fixture 当恢复点。

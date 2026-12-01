@@ -1,0 +1,89 @@
+{
+  "approval": {
+    "reviewed_at": null,
+    "reviewer": null,
+    "status": "pending"
+  },
+  "authorizations": [
+    {
+      "actions": [
+        "read"
+      ],
+      "authorization_id": "duty-config",
+      "basis_refs": [
+        "team-collector"
+      ],
+      "expected_permission": "allow",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "read",
+        "write"
+      ],
+      "authorization_id": "duty-telemetry",
+      "basis_refs": [
+        "team-collector"
+      ],
+      "expected_permission": "allow",
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "actions": [
+        "write"
+      ],
+      "authorization_id": "duty-logs",
+      "basis_refs": [
+        "team-collector"
+      ],
+      "expected_permission": "allow",
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "subject_id": "collector"
+    }
+  ],
+  "basis_refs": [
+    {
+      "basis_id": "team-collector",
+      "kind": "team_simulation",
+      "review_status": "pending",
+      "source": "basis/collector-duty.md",
+      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对。"
+    }
+  ],
+  "default_permission": "deny",
+  "schema_version": "3.1",
+  "scope": [
+    {
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "spec_id": "collector-duty",
+  "version": "1"
+}

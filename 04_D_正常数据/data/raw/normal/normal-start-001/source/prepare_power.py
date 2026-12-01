@@ -975,6 +975,98 @@ def cmd_runs(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# 步骤：run-bundles —— 按 C 的 scenario run 实际要求组织"可直接运行"的场景包
+# ---------------------------------------------------------------------------
+# C 的 src/gateguard/scenario.py 会从 manifest 同目录解析：spec_refs 的 specs/、
+# 规格里 basis 指向的 basis/、以及 inputs/；inputs/ 下每个文件都会登记成一条
+# metadata.input_refs（id 形如 input:<相对路径>）。所以：
+#   * inputs/ 只放电力输入 readings.jsonl，不放 device.json（否则四条 run 又会被
+#     F/B 的同源分组连成一个连通组）；
+#   * basis/ 必须有，否则 C 的 runner 直接报 basis source missing；
+#   * target 由 C 用真实登记值填写，这里只给模板。
+
+
+def build_bundle(scenario: dict[str, Any], inputs_root: Path, manifests_root: Path,
+                 bundle_root: Path) -> dict[str, Any]:
+    bundle_root.mkdir(parents=True, exist_ok=True)
+    for name in SPEC_IDS:
+        write_payload(bundle_root / "specs" / f"{name}.json",
+                      (manifests_root / "specs" / f"{name}.json").read_bytes())
+    write_payload(bundle_root / BASIS_DOC,
+                  (REPO / "docs" / "B-permissions.md").read_bytes().replace(b"\r\n", b"\n"))
+    # 只放电力输入：C 会把 inputs/ 下所有文件写进 input_refs
+    write_payload(bundle_root / "inputs" / "readings.jsonl",
+                  input_paths(scenario["input_id"], inputs_root)["jsonl"].read_bytes())
+
+    spec_refs = {key: ref(bundle_root, f"specs/{key}.json", identity)
+                 for key, identity in SPEC_IDS.items()}
+    manifest = build_manifest(scenario, spec_refs)
+    write_payload(bundle_root / "manifest.json", json_bytes(manifest))
+
+    target = {
+        "service_id": SERVICE_ID,
+        "instance_id": f"{scenario['instance_id']}-<C 填真实实例>",
+        "cgroup_path": f"/sys/fs/cgroup/gateguard/{scenario['run_id']}",
+        "cgroup_id": None,
+        "pid": None,
+        "launch_info": {
+            "launcher": "C 的受信启动入口",
+            "live_root": LIVE_ROOT,
+            "evidence_kind": "real",
+        },
+    }
+    write_payload(bundle_root / "target.template.json", json_bytes(target))
+    write_payload(bundle_root / "README.md", (
+        f"# 场景包：{scenario['scenario_id']}\n\n"
+        f"给 C 的 `scenario run` 用。目录：`manifest.json` + `specs/` + `basis/` + `inputs/`。\n\n"
+        "## 运行\n\n"
+        "```bash\n"
+        "python -m gateguard.cli scenario run \\\n"
+        "  --manifest manifest.json \\\n"
+        "  --out /path/to/data/raw/normal/"
+        f"{scenario['run_id']} \\\n"
+        "  --target target.json \\\n"
+        "  --mode control --collector-role D\n"
+        "```\n\n"
+        "## C 必须先做\n\n"
+        "1. 从 `target.template.json` 复制出 `target.json`，用**真实登记值**替换：\n"
+        "   `instance_id`、`cgroup_path`、`cgroup_id`、`launch_info.launcher`、`launch_info.live_root`。\n"
+        "   模板里的 `/srv/gateguard/live` 只是占位，不是你的真实挂载点。\n"
+        "2. 在 `live_root` 下预建（或由你的准备程序生成）：\n"
+        "   `config/device.json`（取自 `data/inputs/"
+        f"{scenario['input_id']}/live/config/device.json`）、\n"
+        "   `telemetry/readings.jsonl`（空文件；重启场景预置前 "
+        f"{scenario['initial_telemetry_records']} 条）、\n"
+        "   `logs/collector.log`（空文件）、`reports/prebuilt_test.txt`（职责外占位）。\n"
+        "3. `inputs/` 里只保留 `readings.jsonl`；**不要把 device.json 放进去**——\n"
+        "   C 会把 `inputs/` 下每个文件登记成一条 input_ref，多一个文件就可能让 F/B 的同源分组\n"
+        "   把多个 run 连成一组，划分 train/validation 时冲突。\n\n"
+        "## 本场景\n\n"
+        f"- 输入：`{scenario['input_id']}`\n"
+        f"- 业务动作：{len(build_operations(scenario))} 个（期望全部 allow）\n"
+        f"- 采集文件最终条数：{final_record_count(scenario)}\n"
+        f"- family：`{scenario['family_id']}`；seed：{scenario_seed(scenario)}\n"
+    ).encode("utf-8"))
+    return {"bundle": bundle_root, "operations": len(manifest["operations"]),
+            "records": final_record_count(scenario)}
+
+
+def cmd_bundles(args: argparse.Namespace) -> int:
+    inputs_root = Path(args.inputs_root)
+    manifests_root = Path(args.manifests_root)
+    bundles_root = Path(args.bundles_root)
+    if not (manifests_root / "specs" / "business_spec.json").is_file():
+        fail("缺少规格载荷；先运行 manifests")
+    for scenario in SCENARIOS.values():
+        bundle_dir = bundles_root / scenario["run_id"]
+        prepare_dir(bundle_dir, args.force, f"场景包 {scenario['run_id']}")
+        info = build_bundle(scenario, inputs_root, manifests_root, bundle_dir)
+        print(f"[bundles] {scenario['run_id']}: {info['operations']} 个操作 / "
+              f"预期 {info['records']} 条记录 -> {show(bundle_dir)}")
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------------------
 # 步骤：verify —— 确定性重建 + checksums + F 质检 + B 模型
 # ---------------------------------------------------------------------------
 
@@ -1142,6 +1234,20 @@ def cmd_verify(args: argparse.Namespace) -> int:
               f"(error={len(report.errors)} warning={len(report.warnings)}) "
               f"B 模型 {'通过' if not _check_run_models(run_dir, models) else '未通过'}")
 
+    # 5) 场景包：C 的 runner 需要 manifest 同目录下有 specs/、basis/、inputs/
+    bundles_root = Path(args.bundles_root)
+    for scenario in SCENARIOS.values():
+        bundle = bundles_root / scenario["run_id"]
+        if not bundle.is_dir():
+            failures.append(f"缺少场景包 {scenario['run_id']}（运行 bundles 步骤）")
+            continue
+        for need in ("manifest.json", "specs/business_spec.json", BASIS_DOC, "inputs/readings.jsonl"):
+            if not (bundle / need).is_file():
+                failures.append(f"场景包 {scenario['run_id']} 缺 {need}")
+        if (bundle / "inputs" / "device.json").is_file():
+            failures.append(f"场景包 {scenario['run_id']} 的 inputs/ 里不应有 device.json")
+        print(f"[verify] bundle {scenario['run_id']}: 结构完整")
+
     if failures:
         print("\n[verify] 未通过：", file=sys.stderr)
         for item in failures:
@@ -1180,11 +1286,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="D：生成电力输入、正常场景 manifest 与 fixture run 包（schema 3.1）")
     parser.add_argument("step", nargs="?", default="all",
-                        choices=["inputs", "manifests", "runs", "verify", "all"])
+                        choices=["inputs", "manifests", "runs", "bundles", "verify", "all"])
     parser.add_argument("--inputs-root", default=str(D_ROOT / "data" / "inputs"))
     parser.add_argument("--manifests-root", default=str(D_ROOT / "data" / "manifests" / "normal"))
     parser.add_argument("--workloads-root", default=str(D_ROOT / "data" / "workloads"))
     parser.add_argument("--raw-root", default=str(D_ROOT / "data" / "raw" / "normal"))
+    parser.add_argument("--bundles-root", default=str(D_ROOT / "data" / "run-bundles"))
     parser.add_argument("--specs-from", default=None,
                         help="规格载荷来源目录（默认 <manifests-root>/specs；首次需用 B 的 make_demo.py 生成）")
     parser.add_argument("--code-commit", default=None,
@@ -1206,6 +1313,8 @@ def main(argv: list[str] | None = None) -> int:
         cmd_manifests(args)
     if args.step in ("runs", "all"):
         cmd_runs(args)
+    if args.step in ("bundles", "all"):
+        cmd_bundles(args)
     if args.step in ("verify", "all"):
         return cmd_verify(args)
     return EXIT_OK

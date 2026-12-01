@@ -1,0 +1,12 @@
+{
+  "cgroup_id": null,
+  "cgroup_path": "/sys/fs/cgroup/gateguard/normal-restart-001",
+  "instance_id": "instance-normal-restart-001-b-<C 填真实实例>",
+  "launch_info": {
+    "evidence_kind": "real",
+    "launcher": "C 的受信启动入口",
+    "live_root": "/srv/gateguard/live"
+  },
+  "pid": null,
+  "service_id": "collector"
+}
