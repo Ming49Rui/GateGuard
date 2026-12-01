@@ -1,0 +1,64 @@
+{
+  "basis_refs": [
+    {
+      "basis_id": "team-collector",
+      "kind": "team_simulation",
+      "review_status": "pending",
+      "source": "basis/collector-duty.md",
+      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对。"
+    }
+  ],
+  "catalog_id": "resources-collector",
+  "resources": [
+    {
+      "basis_refs": [
+        "team-collector"
+      ],
+      "description": "预建的 config 文件区域（fixture）",
+      "logical_root": "config",
+      "managed_by": [],
+      "resource_id": "config",
+      "resource_type": "directory",
+      "root_relative_path": "config"
+    },
+    {
+      "basis_refs": [
+        "team-collector"
+      ],
+      "description": "预建的 telemetry 文件区域（fixture）",
+      "logical_root": "telemetry",
+      "managed_by": [
+        "collector"
+      ],
+      "resource_id": "telemetry",
+      "resource_type": "directory",
+      "root_relative_path": "telemetry"
+    },
+    {
+      "basis_refs": [
+        "team-collector"
+      ],
+      "description": "预建的 logs 文件区域（fixture）",
+      "logical_root": "logs",
+      "managed_by": [
+        "collector"
+      ],
+      "resource_id": "logs",
+      "resource_type": "directory",
+      "root_relative_path": "logs"
+    },
+    {
+      "basis_refs": [
+        "team-collector"
+      ],
+      "description": "预建的 reports 文件区域（fixture）",
+      "logical_root": "reports",
+      "managed_by": [],
+      "resource_id": "reports",
+      "resource_type": "directory",
+      "root_relative_path": "reports"
+    }
+  ],
+  "schema_version": "3.1",
+  "version": "1"
+}

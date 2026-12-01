@@ -1,0 +1,74 @@
+{
+  "device_ids": [
+    "meter-01",
+    "meter-02"
+  ],
+  "field_mapping": {
+    "active_power_kw": "源 CSV 的 active_power_kw 列，单位千瓦（kW）；生成器独立采样，未用 V*I 或功率因数 1 推算",
+    "current_a": "源 CSV 的 current_a 列，单位安培（A）",
+    "device_id": "源 CSV 的 device_id 列；命名固定，不映射真实设备，也不授予任何主机权限",
+    "quality": "valid / missing / invalid；missing 表示缺测、invalid 表示非法输入，两者都保留原记录",
+    "record_id": "规定字段；在本输入包内唯一，形如 <input_id>-<序号>",
+    "source_time": "源 CSV 的 source_time 列，ISO 8601 UTC、Z 结尾；未做时区换算",
+    "source_type": "synthetic",
+    "voltage_v": "源 CSV 的 voltage_v 列，单位伏特（V）"
+  },
+  "generator": {
+    "parameters": {
+      "devices": [
+        "meter-01",
+        "meter-02"
+      ],
+      "interval_s": 900,
+      "invalid_every": null,
+      "missing_every": null,
+      "records": 240,
+      "start": "2026-11-24T00:00:00Z"
+    },
+    "purpose": "正常生命周期与持续采样的主输入（启动与重启共用）",
+    "seed": 1001,
+    "tool": "D-prepare-power",
+    "version": "D-prepare-power-0.1.0"
+  },
+  "input_id": "pwr-n1-train-001",
+  "license": "本仓库自产的合成数据，无第三方许可，可随仓库分发；不是真实变电站或设备数据",
+  "missing_value_handling": {
+    "csv_null": "空字段",
+    "json_null": null,
+    "keep_record": true,
+    "rule": "缺测写 null，不写空串、不补 0"
+  },
+  "notes": [
+    "全部记录为 synthetic，不对应任何真实电缆或变电站；电压电流数值不提供权限真值。",
+    "生成时间不写入文件，避免非确定性；产物身份以本文件记录的 hash 为准。",
+    "quality 统计：valid=240 missing=0 invalid=0。",
+    "缺测与非法记录按场景固定规则保留并标记，不因规则效果删除。"
+  ],
+  "original_path": "source/power-source.csv",
+  "original_sha256": "616d0c6d1b1280f496f60b104816f0fc08d1cd087e563c619dd997d224925ffe",
+  "output_path": "readings.jsonl",
+  "output_sha256": "ae35264a47178c2d712868fc716538bb543bac16de3026d830b37024de50f0dd",
+  "quality_counts": {
+    "invalid": 0,
+    "missing": 0,
+    "valid": 240
+  },
+  "record_count": 240,
+  "row_map_ref": {
+    "path": "record-map.jsonl",
+    "sha256": "dbafab3d3f59d4856ffd98a8e4fa248c9f90d536623ed5e33018a73b741ae25d"
+  },
+  "schema_version": "3.1",
+  "source_type": "synthetic",
+  "source_url": null,
+  "timezone": {
+    "conversion": "无（生成即 UTC）",
+    "source": "UTC",
+    "target": "UTC"
+  },
+  "unit_conversion": {
+    "applied": false,
+    "detail": "生成器直接产出 SI 单位（V/A/kW），无缩放公式；接入公开数据时须在此登记公式、基准与来源"
+  },
+  "version": "1"
+}

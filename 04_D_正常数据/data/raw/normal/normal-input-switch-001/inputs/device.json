@@ -1,0 +1,27 @@
+{
+  "collector_id": "collector",
+  "config_version": "2026-11-27",
+  "devices": [
+    {
+      "address": 1,
+      "bus": "modbus-rtu",
+      "device_id": "meter-01"
+    },
+    {
+      "address": 2,
+      "bus": "modbus-rtu",
+      "device_id": "meter-02"
+    }
+  ],
+  "logs": {
+    "file": "collector.log",
+    "resource": "logs"
+  },
+  "quality_policy": "keep_and_flag",
+  "sample_interval_s": 900,
+  "telemetry": {
+    "append_only": true,
+    "file": "readings.jsonl",
+    "resource": "telemetry"
+  }
+}

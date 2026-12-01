@@ -1,0 +1,25 @@
+{
+  "basis_refs": [
+    {
+      "basis_id": "team-collector",
+      "kind": "team_simulation",
+      "review_status": "pending",
+      "source": "basis/collector-duty.md",
+      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对。"
+    }
+  ],
+  "catalog_id": "subjects-collector",
+  "schema_version": "3.1",
+  "subjects": [
+    {
+      "basis_refs": [
+        "team-collector"
+      ],
+      "description": "单个模拟采集服务",
+      "role": "collector",
+      "service_id": "collector",
+      "subject_id": "collector"
+    }
+  ],
+  "version": "1"
+}

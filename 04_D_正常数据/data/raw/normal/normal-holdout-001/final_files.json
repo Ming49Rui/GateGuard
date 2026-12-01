@@ -1,0 +1,62 @@
+{
+  "files": [
+    {
+      "business_sequence": null,
+      "content_sha256": "1c8a3065e2f40b9f37e04faa9477a1ca9e9c1503d76969677fa937ffe6cb291f",
+      "exists": true,
+      "metadata_checks": [
+        {
+          "actual_value": null,
+          "name": "mode",
+          "status": "not_checked"
+        }
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "size_bytes": 506,
+      "symlink_target": null,
+      "type": "file"
+    },
+    {
+      "business_sequence": 96,
+      "content_sha256": "6f40ac0a9ba89f7db5eba4a9ca0b3469c48675e4465efce72e14216b27f55208",
+      "exists": true,
+      "metadata_checks": [
+        {
+          "actual_value": null,
+          "name": "mode",
+          "status": "not_checked"
+        }
+      ],
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "size_bytes": 21251,
+      "symlink_target": null,
+      "type": "file"
+    },
+    {
+      "business_sequence": 3,
+      "content_sha256": "6a6ab2d5b4892ad45f55327b9c734e53e4c04950f8b8742e2af56c4f42c2d92b",
+      "exists": true,
+      "metadata_checks": [
+        {
+          "actual_value": null,
+          "name": "mode",
+          "status": "not_checked"
+        }
+      ],
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "size_bytes": 264,
+      "symlink_target": null,
+      "type": "file"
+    }
+  ],
+  "run_id": "normal-holdout-001",
+  "schema_version": "3.1",
+  "stage": "final",
+  "unchecked_items": [
+    "fixture：未检查 inode/链接身份、真实属主与权限位",
+    "fixture：文件字节由 prepare_power.py 以固定规则重建，不是 Linux 文件系统实测"
+  ]
+}
