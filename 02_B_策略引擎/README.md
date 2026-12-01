@@ -49,7 +49,7 @@ $env:PYTHONUTF8 = '1'
 
 ## 接口和交接
 
-- [B → A/C 编译安装接口](../docs/B_编译安装接口_v1.md)：PolicyBundle 完整字段、checksum、Capabilities/Bindings 样例和 A v1.1 复核结论。新增数据模型可调用，compile/install 仍待真实联调；样例不可安装。`python 02_B_策略引擎/validate_install_contract.py` 可只读校验整个样例包。
+- [B → A/C 编译安装接口](../docs/B_编译安装接口_v1.md)：完整字段、checksum、Capabilities/Bindings 样例。Policy.compile 已实现 exact/read/write 编译，C 的接入与序列化方式见 [Python API](../docs/interfaces.md)；真实安装仍待统一入口联调，原 fixture 不可安装。`python 02_B_策略引擎/validate_install_contract.py` 可只读校验整个样例包。
 - [岗位权限表](../docs/B-permissions.md)：依据和待审核项。
 - [数据模型与校验](../docs/data-contract.md)、[Python API](../docs/interfaces.md)、[规则方法](../docs/policy.md)。
 - [B 交接记录](../docs/handoffs/B.md)、[A/C/F 对接提案](../docs/notes/B-contract-implementation.md)、[现有 F 衔接状态](../docs/数据契约衔接说明.md)。

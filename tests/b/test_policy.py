@@ -349,14 +349,14 @@ class OfflinePolicyTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             self.learn()
 
-    def test_unsupported_methods_and_compilation_are_explicit(self):
+    def test_unsupported_methods_and_invalid_compilation_are_explicit(self):
         for method in ("grouped", "manual"):
             with self.subTest(method=method), self.assertRaises(ContractError) as error:
                 Policy.learn(self.data, dict(self.config, method=method), self.work / method)
             self.assertEqual(error.exception.code, "CAPABILITY_UNSUPPORTED")
         with self.assertRaises(ContractError) as error:
             Policy.compile({}, {}, {})
-        self.assertEqual(error.exception.code, "CAPABILITY_UNSUPPORTED")
+        self.assertEqual(error.exception.code, "DATA_INVALID")
 
     def test_replay_refuses_held_out_data(self):
         _, profile = self.learn()

@@ -8,10 +8,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from gateguard.contracts import ContractError, LearnConfig, Profile, checked
+from gateguard.contracts import ContractError, LearnConfig, Profile, PolicyBundle, checked
 from gateguard.contracts.access import constraint_permission
 from gateguard.contracts.dataset import LearningDataset
 from gateguard.contracts.io import digest, json_bytes, write_json
+from gateguard.contracts.install import fnv1a32, joined_path, seal_bundle
 from gateguard.guard.decision import decide
 
 IMPLEMENTATION_VERSION = "B-0.1.0"
@@ -214,4 +215,125 @@ class Policy:
 
     @staticmethod
     def compile(profile, capabilities, bindings):
-        raise ContractError("CAPABILITY_UNSUPPORTED", "Linux ABI/binding compilation belongs to the later A/B integration stage", "Policy.compile")
+        """Compile approved exact rules to B-install-1, without installing anything.
+
+        References hash the supplied records serialized with contracts.io.json_bytes.
+        The caller writes these unchanged as profile.json/capabilities.json/bindings.json
+        beside bundle.json. Runtime identity/evidence checks remain A's responsibility.
+        """
+        profile = checked("Profile", profile)
+        cap = checked("Capabilities", capabilities)
+        binding = checked("Bindings", bindings)
+
+        def fail(message, code="PRECONDITION_FAILED"):
+            raise ContractError(code, message, "Policy.compile")
+
+        requirements = profile["backend_requirements"]
+        if requirements.get("fixture_only") is not False:
+            fail("profile must explicitly declare fixture_only=false")
+        if cap["evidence_kind"] != "real" or binding["evidence_kind"] != "real":
+            fail("fixture capability/binding cannot produce an installable bundle")
+        if profile["status"] not in ("approved", "installed") or profile["approval"]["status"] != "approved":
+            fail("profile approval is required before compilation")
+        if any(r["review_status"] != "approved" for r in profile["rules"]):
+            fail("every rule must be approved")
+        if requirements.get("backend", "offline") not in ("offline", "bpf_lsm"):
+            fail("unsupported backend requirement", "CAPABILITY_UNSUPPORTED")
+        if requirements.get("map_abi_version", 1) != cap["map_abi_version"]:
+            fail("profile and capability ABI differ", "CAPABILITY_UNSUPPORTED")
+        if cap["host"]["architecture"] != "x86_64":
+            fail("ABI requires x86_64", "CAPABILITY_UNSUPPORTED")
+        if cap["host"]["boot_id"] != binding["host_boot_id"]:
+            fail("capability and binding refer to different boots", "POLICY_CONFLICT")
+        for group in ("actions", "checks"):
+            for name, probe in cap[group].items():
+                if probe["status"] != "supported":
+                    fail(f"required capability {group}.{name} is {probe['status']}", "CAPABILITY_UNSUPPORTED")
+
+        subject = binding["subjects"][0]
+        target = binding["target"]
+        if profile["service_id"] != target["service_id"]:
+            fail("profile service differs from trusted binding", "POLICY_CONFLICT")
+        if profile["scope"]["subjects"] != [subject["subject_id"]]:
+            fail("profile scope must match the single bound subject", "POLICY_CONFLICT")
+        if set(profile["scope"]["actions"]) != set(SUPPORTED_ACTIONS):
+            fail("pair-only scope requires both read and write", "CAPABILITY_UNSUPPORTED")
+        for key in ("subject_catalog_ref", "resource_catalog_ref"):
+            previous = requirements.get(key)
+            if previous is None:
+                fail(f"profile is missing the reviewed {key}")
+            previous = checked("Ref", previous)
+            if any(previous[k] != binding[key][k] for k in ("id", "version", "sha256")):
+                fail(f"binding differs from reviewed {key}", "POLICY_CONFLICT")
+
+        resources = {r["resource_id"]: r for r in binding["resources"]}
+        resource_ids = profile["scope"]["resources"]
+        if not resource_ids or not set(resource_ids) <= resources.keys():
+            fail("scope contains an unregistered resource", "POLICY_CONFLICT")
+        scope = [{"subject_id": subject["subject_id"], "resource_id": rid} for rid in sorted(resource_ids)]
+        if len(scope) > cap["limits"]["max_scope_entries"]:
+            fail("scope exceeds backend capacity")
+        # A's text transport tokenizes SCOPE roots; reject unrepresentable roots.
+        for registered in resources.values():
+            root = registered["root_relative_path"]
+            if len(root.encode("utf-8")) > 199 or any(c.isspace() for c in root):
+                fail("resource root is not representable by the backend transport", "CAPABILITY_UNSUPPORTED")
+            for file in registered["files"]:
+                path = joined_path(root, file["relative_path"])
+                absolute = binding["mount"]["live_root"].rstrip("/") + "/" + path
+                if len(absolute.encode("utf-8")) > cap["limits"]["max_path_bytes"]:
+                    fail("registered backend file path exceeds 239 UTF-8 bytes")
+
+        # All scope IDs, including resources with zero allow rules, must be unambiguous.
+        hashes = {}
+        for rid in resources:
+            h = fnv1a32(rid)
+            if h in hashes and hashes[h] != rid:
+                fail("resource ID hash collision", "POLICY_CONFLICT")
+            hashes[h] = rid
+        rules, keys, hashes = [], set(), {}
+        for rule in profile["rules"]:
+            resource = rule["resource"]
+            if resource["match"] != "exact" or resource["recursive"] or resource["max_depth"]:
+                fail("directory policies are unsupported", "CAPABILITY_UNSUPPORTED")
+            rid, rel = resource["resource_id"], resource["relative_path"]
+            registered = resources[rid]
+            if rel not in {f["relative_path"] for f in registered["files"]}:
+                fail(f"exact file is not registered: {rid}/{rel}", "POLICY_CONFLICT")
+            path = joined_path(registered["root_relative_path"], rel)
+            # A currently hashes the absolute path, while JSON stays resource-relative.
+            absolute = binding["mount"]["live_root"].rstrip("/") + "/" + path
+            if len(absolute.encode("utf-8")) > cap["limits"]["max_path_bytes"]:
+                fail("absolute backend path exceeds 239 UTF-8 bytes")
+            for action in rule["actions"]:
+                if action not in SUPPORTED_ACTIONS:
+                    fail("unsupported rule action", "CAPABILITY_UNSUPPORTED")
+                encoded = {"read": 0, "write": 1}[action]
+                identity = (rule["subject_id"], rid, rel, encoded)
+                if identity in keys:
+                    fail("duplicate file/action authorization", "POLICY_CONFLICT")
+                keys.add(identity)
+                key = (fnv1a32(rid), fnv1a32(absolute), encoded)
+                if key in hashes and hashes[key] != identity:
+                    fail("backend rule hash collision", "POLICY_CONFLICT")
+                hashes[key] = identity
+                rules.append({"rule_id": rule["rule_id"], "subject_id": rule["subject_id"],
+                              "resource_id": rid, "relative_path": rel, "action": encoded})
+        if len(rules) > cap["limits"]["max_rules"]:
+            fail("expanded rules exceed backend capacity")
+        rules.sort(key=lambda r: (r["subject_id"], r["resource_id"], r["relative_path"], r["action"], r["rule_id"]))
+
+        def reference(value, identifier, version, path):
+            return {"id": identifier, "version": version, "path": path, "sha256": digest(json_bytes(value))}
+
+        return PolicyBundle(seal_bundle({
+            "schema_version": "3.1", "contract_version": "B-install-1", "evidence_kind": "real",
+            "profile_ref": reference(profile, profile["profile_id"], profile["version"], "profile.json"),
+            "policy_version": profile["version"], "service_id": profile["service_id"],
+            "instance_id": target["instance_id"], "capability_id": cap["capability_id"],
+            "capabilities_ref": reference(cap, cap["capability_id"], cap["contract_version"], "capabilities.json"),
+            "binding_id": binding["binding_id"], "binding_generation": binding["generation"],
+            "bindings_ref": reference(binding, binding["binding_id"], str(binding["generation"]), "bindings.json"),
+            "backend": "bpf_lsm", "map_abi_version": cap["map_abi_version"],
+            "scope": scope, "rules": rules, "diagnostics": [],
+        }))

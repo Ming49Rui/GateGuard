@@ -13,4 +13,4 @@
 
 产物包含 profile.json、learn_config.json、learning_report.json、validation_report.json、provenance.json。来源记录输入 hash、代码文件 hash、Python/实现版本和实际解析过的文件，便于复查是否误用了保留测试数据。相同输入与代码可重现结果；该记录不是抵御特权攻击者的数字签名。
 
-当前 method=grouped/manual 和内核编译明确不支持。目录归纳、规则数/额外授权对照以及真实安装按后续阶段加入；不把现有规则整理称为已证明的算法创新。
+当前 method=grouped/manual 仍不支持。`Policy.compile(profile, capabilities, bindings)` 已实现 exact/read/write 的 B-install-1 编译：要求正式审核、匹配目录基线与真实能力/绑定，展开动作，保留无 allow 的保护范围，并生成确定的引用和 checksum。它不安装内核规则，不能把 fixture/candidate 当成正式策略。调用和文件序列化口径见 [接口说明](interfaces.md)。目录归纳、规则数/额外授权对照和真实联合安装仍属后续验证。
