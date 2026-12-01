@@ -17,19 +17,37 @@
 
 ## 真实登记流程（C 实现，A 核对）
 
-1. 可信 launcher/systemd 启动 collector；
-2. 创建/加入目标 cgroup；
-3. 从 `/proc/<pid>/cgroup` 或 cgroup fs 读取实际 cgroup 路径；
-4. 由 A 的 cgroup/BPF helper 读取 `cgroup_id`（不能按 PID 猜）；
-5. 填 `TargetSpec`，`launch_info.launcher` 写实际 unit/launcher；
-6. 失败时保留原实例 ID 和错误，不沿用旧 PID；
-7. 记录启动来源、实际 UID、cgroup path/id、启动时间。
+`scripts/register_target.py` 只登记已存在的 collector 进程，不创建 cgroup、不启动服务：
+
+```bash
+sudo PYTHONPATH=src python3 scripts/register_target.py \
+  --pid <collector_pid> \
+  --instance-id collector-<run_id> \
+  --live-root /home/ubuntu/gg-sandbox/mnt/live \
+  --launcher systemd:gateguard-collector.service \
+  --out examples/power_gateway/target.real.json
+```
+
+它会：
+
+1. 读 `/proc/<pid>/cgroup`；
+2. 核对 `--cgroup-path`；
+3. 用 `name_to_handle_at()` 取 cgroup id，不用 `stat st_ino`；
+4. 用 B 的 `TargetSpec` 校验；
+5. 写 `target.real.json`。
+
+如果 `name_to_handle_at` 报权限错误，用 `sudo`；不要用 PID/时间猜 cgroup id。
+
+已在 VM 的会话 cgroup 上试跑通过（`cgroup_id` 可读，写出 `evidence_kind=real`）；这只是登记路径验证，不是 collector 专用 cgroup 的正式结果。
+
+### 原流程
 
 ## 当前阻塞
 
-- A 尚未提供真实 cgroup 原语和 launcher 约定；
-- 没有真实 `Guard.capabilities()`；
-- 因此 `target.json` 只能保持 fixture，不能对 E 声称 real。
+- A 已有 cgroup/freeze 代码和 Guard 链路，但尚未给出 collector 的固定 systemd unit/launcher 约定；
+- `register_target.py` 需要 collector 已经运行在目标 cgroup 中，C 不能凭空注册；
+- 没有真实 `Guard.capabilities()` 的 3.1 模型；
+- 因此 `target.json` 仍保持 fixture，`target.real.json` 必须在真实启动后生成，不能提交伪造值。
 
 ## 给 E/D 的用法
 

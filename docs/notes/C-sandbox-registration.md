@@ -14,6 +14,16 @@ live-restored  之前手动创建，subvol id 258（历史值）
 
 注意：VM 重启后 mount 不自动恢复；当前 `mnt` 可能未挂载。上面的 subvol id 是历史记录，**不是重新核验过的当前登记值**。E 不能把它们当最终值使用。
 
+## sandbox_id 约定
+
+`setup_sandbox.sh` 生成：
+
+```text
+sandbox_id = c-sandbox-<sha256(image|size|mtime) 前 12 位>
+```
+
+并写入 `baseline.json`。D/E 的 `ScenarioManifest.sandbox_id`、C 的恢复/报告必须引用同一个值；不能再用 `fixture-sandbox-d` 之类各自起的名字。
+
 ## 重新生成登记值
 
 ```bash
@@ -34,6 +44,7 @@ bash scripts/setup_sandbox.sh \
 {
   "schema_version": "3.1",
   "kind": "c_btrfs_baseline",
+  "sandbox_id": "c-sandbox-...",
   "image": ".../gg-btrfs.img",
   "mount": ".../mnt",
   "live": ".../mnt/live",
