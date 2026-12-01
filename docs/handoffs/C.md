@@ -10,7 +10,8 @@
 - cgroup v2 冻结/终止 `sleep` 测试：freeze 前 `populated 1/frozen 0`，freeze 后 `frozen 1`，kill 后 `populated 0`。
 - 最小 collector：`src/gateguard/gateway.py`，按 D 的 `device.json` 读 `collector_id`/`devices`/`telemetry.file`/`logs.file`/`sample_interval_s`；一次采样每个 device 一条记录。
 - 预建准备入口：`scripts/setup_live_tree.sh`，可从 D 的 live 原型复制 config/telemetry/logs/reports，也可创建空树；collector 不建树。
-- 沙箱入口：`scripts/setup_sandbox.sh`，检查/创建 6G loop、挂载、`live`、只读 `snap-baseline`，写 `baseline.json`；已做语法检查，完整执行需要 sudo 密码。
+- 沙箱入口：`scripts/setup_sandbox.sh`，检查/创建 6G loop、挂载、`live`、只读 `snap-baseline`，写 `baseline.json`（含 `sandbox_id`）；完整执行需要 sudo。
+- 真实 TargetSpec 登记：`scripts/register_target.py`，从 `/proc/<pid>/cgroup` 和 `name_to_handle_at()` 取 cgroup id，写 `evidence_kind=real`；不创建 cgroup、不启动服务。
 - J1 样例：
   - `examples/power_gateway/target.json`：B `TargetSpec` 校验通过；
   - `examples/power_gateway/resources.json`：已对齐 `collector-v2` 的 approved basis（`lead-confirmation-20261201`）和四根资源；
@@ -61,6 +62,7 @@
 - `deploy/render_units.sh` 能渲染三个 unit；guard unit 因 A 的可执行文件不存在，`systemd-analyze verify` 报缺失，符合预期。
 - `deploy/install.sh` render-only 正常；`deploy/rescue.sh` 只打印计划并返回 3；`deploy/demo.sh --no-serve` 生成 `fixture_ok` run。
 - `scripts/assemble_specs.py` 对 `collector-v2` 的 refs 校验通过并生成 `assembly.json`。
+- `scripts/register_target.py` 已在 VM 的会话 cgroup 上试跑：能读 `/proc/<pid>/cgroup`，用 `name_to_handle_at()` 得到 `cgroup_id`，并写出 `evidence_kind=real` 的 TargetSpec；这不是 collector 的专用 cgroup，只证明登记路径可用。
 - `incident recover` 默认 dry-run 生成 `blocked` job；`incident status` 可查；`--execute` 返回 3。
 - 恢复状态机测试：正常路径 8 步到 restored；跳步被拒绝；failed→rescue_required 可用。
 - 分支已合并最新 `main`（`db97ec7`），当前为 `c/collector-fixture-panel`。

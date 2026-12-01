@@ -59,6 +59,9 @@ else
   echo "existing image: $IMG"
 fi
 
+SANDBOX_ID="c-sandbox-$(printf '%s\n%s\n%s\n' "$IMG" "$SIZE" "$(stat -c '%s:%Y' "$IMG" 2>/dev/null || echo missing)" | sha256sum | cut -c1-12)"
+echo "sandbox_id: $SANDBOX_ID"
+
 echo "=== [2/5] mount ==="
 if mountpoint -q "$MNT"; then
   echo "already mounted: $MNT"
@@ -94,32 +97,39 @@ if [[ "$MAKE_BASELINE" -eq 1 ]]; then
     MANIFEST_SHA="$({
       find "$LIVE" -type f -print0 | sort -z | xargs -0 sha256sum
     } | sha256sum | awk '{print $1}')"
-    python3 - "$BASELINE" "$IMG" "$MNT" "$LIVE" "$SNAP" "$SUBVOL_ID" "$MANIFEST_SHA" <<'PY'
+  else
+    SUBVOL_ID=""
+    MANIFEST_SHA=""
+  fi
+  python3 - "$BASELINE" "$IMG" "$MNT" "$LIVE" "$SNAP" "$SUBVOL_ID" "$MANIFEST_SHA" "$SANDBOX_ID" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
-path, img, mnt, live, snap, subvol_id, manifest_sha = sys.argv[1:]
-data = {
-    "schema_version": "3.1",
-    "kind": "c_btrfs_baseline",
-    "image": img,
-    "mount": mnt,
-    "live": live,
-    "snapshot": snap,
-    "live_subvol_id": int(subvol_id) if subvol_id.isdigit() else subvol_id,
-    "file_manifest_sha256": manifest_sha,
-    "created_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-    "note": "C sandbox baseline; not a GateGuard Incident/Snapshot contract model.",
-}
-with open(path, "w", encoding="utf-8") as handle:
-    json.dump(data, handle, ensure_ascii=False, indent=2)
-    handle.write("\n")
+path, img, mnt, live, snap, subvol_id, manifest_sha, sandbox_id = sys.argv[1:]
+p = Path(path)
+if p.is_file():
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not data.get("sandbox_id"):
+        data["sandbox_id"] = sandbox_id
+else:
+    data = {
+        "schema_version": "3.1",
+        "kind": "c_btrfs_baseline",
+        "sandbox_id": sandbox_id,
+        "image": img,
+        "mount": mnt,
+        "live": live,
+        "snapshot": snap,
+        "live_subvol_id": int(subvol_id) if subvol_id.isdigit() else subvol_id,
+        "file_manifest_sha256": manifest_sha,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "note": "C sandbox baseline; not a GateGuard Incident/Snapshot contract model.",
+    }
+p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
-    echo "wrote $BASELINE"
-  else
-    echo "baseline metadata already exists: $BASELINE (not overwritten)"
-  fi
+  echo "baseline metadata: $BASELINE (sandbox_id=$SANDBOX_ID)"
 fi
 
 echo

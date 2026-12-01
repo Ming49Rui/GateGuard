@@ -39,6 +39,7 @@ C 的代码按 00 的所有权放在仓库根，不复制到本目录；从这�
 | 沙箱登记说明 | [docs/notes/C-sandbox-registration.md](../docs/notes/C-sandbox-registration.md) |
 | 模拟网关包装 | [examples/power_gateway/](../examples/power_gateway/) |
 | 沙箱/预建脚本 | [scripts/setup_sandbox.sh](../scripts/setup_sandbox.sh)、[scripts/setup_live_tree.sh](../scripts/setup_live_tree.sh) |
+| 真实 TargetSpec 登记 | [scripts/register_target.py](../scripts/register_target.py) |
 | systemd/部署 | [deploy/](../deploy/) |
 | C 测试 | [tests/](../tests/) |
 | 交接记录 | [docs/handoffs/C.md](../docs/handoffs/C.md) |
