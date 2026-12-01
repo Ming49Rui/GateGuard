@@ -10,6 +10,7 @@
 - cgroup v2 冻结/终止 `sleep` 测试：freeze 前 `populated 1/frozen 0`，freeze 后 `frozen 1`，kill 后 `populated 0`。
 - 最小 collector：`src/gateguard/gateway.py`，按 D 的 `device.json` 读 `collector_id`/`devices`/`telemetry.file`/`logs.file`/`sample_interval_s`；一次采样每个 device 一条记录。
 - 预建准备入口：`scripts/setup_live_tree.sh`，可从 D 的 live 原型复制 config/telemetry/logs/reports，也可创建空树；collector 不建树。
+- 沙箱入口：`scripts/setup_sandbox.sh`，检查/创建 6G loop、挂载、`live`、只读 `snap-baseline`，写 `baseline.json`；已做语法检查，完整执行需要 sudo 密码。
 - J1 样例：
   - `examples/power_gateway/target.json`：B `TargetSpec` 校验通过；
   - `examples/power_gateway/resources.json`：已对齐 `collector-v2` 的 approved basis（`lead-confirmation-20261201`）和四根资源；
@@ -33,6 +34,10 @@
   - fixture 明显标注；没有审批/安装/模式切换/恢复写路由。
 - 部署模板：`deploy/gateguard-{collector,web,guard}.service.in` 与 `deploy/render_units.sh`。
   - collector 是 fixture/dev 单元；guard 是 A 的占位；render 不安装、不 enable。
+- 部署脚本：
+  - `deploy/install.sh` 默认只渲染，`--install` 需 root；
+  - `deploy/rescue.sh` 只打印恢复计划并返回 3，不执行破坏操作；
+  - `deploy/demo.sh` 准备临时 live + fixture run，可选启动只读面板。
 - 恢复状态机本地骨架：`src/gateguard/response/state.py`。
   - 按 08 的 detected→...→restored/failed/rescue_required 校验迁移；
   - 只是本地脚手架，不是 B 的 Incident/RecoveryReport 正式模型；
@@ -46,9 +51,27 @@
 - B 的 demo dataset：`dataset validate` 返回 `passed`；`policy explain` 能输出中文来源说明。
 - 只读面板：`GET /` 200，`GET /healthz` 200，`POST /` 405。
 - `deploy/render_units.sh` 能渲染三个 unit；guard unit 因 A 的可执行文件不存在，`systemd-analyze verify` 报缺失，符合预期。
+- `deploy/install.sh` render-only 正常；`deploy/rescue.sh` 只打印计划并返回 3；`deploy/demo.sh --no-serve` 生成 `fixture_ok` run。
 - 恢复状态机测试：正常路径 8 步到 restored；跳步被拒绝；failed→rescue_required 可用。
 - 分支已合并最新 `main`（`db97ec7`），当前为 `c/collector-fixture-panel`。
 - 所有运行均为 fixture；没有真实进程、cgroup、syscall 或内核拦截。
+
+## J2：预建文件与 collector 动作对照
+
+| 动作 | 执行者 | 位置 | 是否 collector 权限 |
+|---|---|---|---|
+| 创建 config/device.json | 可信准备程序 | live/config | 否 |
+| 创建 telemetry/readings.jsonl | 可信准备程序 | live/telemetry | 否 |
+| 创建 logs/collector.log | 可信准备程序 | live/logs | 否 |
+| 创建 reports/prebuilt_test.txt | 可信准备程序 | live/reports | 否 |
+| 读配置 | collector | live/config/device.json | 是（read） |
+| 追加采集记录 | collector | live/telemetry/readings.jsonl | 是（write，pre-created） |
+| 追加本服务日志 | collector | live/logs/collector.log | 是（write，pre-created） |
+| 访问 reports | collector | live/reports | 否（职责外） |
+| create/remove/rename/truncate | collector | 任意 | 首版不承诺 |
+
+`gateway sample` 是 C 的调试入口，会调用准备方法；正式 collector 只调用 `sample_once()`，
+不创建 config/目录。
 
 ## 未完成 / 不能声称
 - `scenario run` 是 C 的 fixture driver，不是 A 的真实 Collector；真实事件、cgroup、errno、clock 仍需 A。
@@ -56,11 +79,11 @@
 - `policy install` 仍返回 `CAPABILITY_UNSUPPORTED`；B compile 未接 ABI。
 - `incident recover/status` 仍是占位；`Incident`/`RecoveryReport` 尚未有 B 正式模型。
 - Btrfs 恢复只做了快照克隆验证，没有停服/切卷/重绑定/健康检查闭环。
-- 只读面板、systemd unit、部署脚本未实现。
+- 只读面板、systemd unit、部署脚本已有骨架；真实安装/enable、真实恢复报告尚未完成。
 - 真实 cgroup 路径/ID、可信 launcher 未与 A 对齐。
 
 ## 下一步
 1. 和 A 定真实 `cgroup_path`/`cgroup_id`/可信 launcher；把 `target.json` 的 fixture 换成真实登记。
 2. 用 A 的真实 Collector 替换 fixture driver，保留同一 run 包形状。
 3. 等 B 的 `Incident`/`RecoveryReport`，再做 `Response.isolate/recover/status`。
-4. 补只读面板和 systemd unit；面板只读，不提供恢复/安装路由。
+4. 补真实安装/enable 和恢复报告；面板只读，不提供恢复/安装路由。

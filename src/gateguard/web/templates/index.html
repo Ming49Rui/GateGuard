@@ -114,6 +114,26 @@
     </tbody>
   </table>
 
+  <h2>Guard 裁决</h2>
+  {% if decisions %}
+  <table>
+    <thead><tr><th>decision_id</th><th>operation</th><th>verdict</th><th>enforced</th><th>reason</th></tr></thead>
+    <tbody>
+    {% for decision in decisions %}
+      <tr>
+        <td><code>{{ decision.decision_id }}</code></td>
+        <td>{{ decision.requested_action }}</td>
+        <td class="{{ 'bad' if decision.verdict in ['deny', 'would_deny'] else '' }}">{{ decision.verdict }}</td>
+        <td>{{ decision.enforced }}</td>
+        <td>{{ decision.reason }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <div class="muted">无 Guard 裁决（decisions.jsonl 为空；fixture/control 运行不应被当成真实阻断）。</div>
+  {% endif %}
+
   <h2>文件事实</h2>
   <table>
     <thead><tr><th>stage</th><th>resource</th><th>relative_path</th><th>exists</th><th>size</th><th>sha256</th></tr></thead>
