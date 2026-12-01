@@ -10,10 +10,10 @@
 
 | run_id | 场景 | 事件 | 采集条数 | `checksums.sha256` 的 SHA-256 |
 |---|---|---|---|---|
-| `normal-start-001` | 启动 + 持续采样 | 18 | 240 | `34273b20048f2edd966ebd896ca2552dd404ca1ccfe16f491bcb482e95523b79` |
-| `normal-restart-001` | 停止/重启 | 14 | 24 | `b6a921d209533015959f4307c2ce5ed3a603bdc1aee66299a8f6a8c1f2aa70de` |
-| `normal-input-switch-001` | 换输入 | 14 | 24 | `7003a5d8fd3a944a9fb71c2b18a2f0df97b0a19389c5f31dbd4baa2ef215d922` |
-| `normal-holdout-001` | 独立正常检查 | 12 | 96 | `a768e47cb3c904c2b245f5e502a9f8600cf586562a0fc76493cc5746f4584132` |
+| `normal-start-001` | 启动 + 持续采样 | 18 | 240 | `538ebb2b919311693732dba912f7434f1fd0b1e44bc5c20dee4fec0b3563646b` |
+| `normal-restart-001` | 停止/重启 | 14 | 24 | `db0ad1f716aacbc4d86de8e8887c155f6bccb9b77f5ed2284285b3820b5b0291` |
+| `normal-input-switch-001` | 换输入 | 14 | 24 | `ddaa2879e14d1edf88ddf41db4b15f510c52882aaeb9ca8196966c1ae9e25e89` |
+| `normal-holdout-001` | 独立正常检查 | 12 | 96 | `b8ae4f9506624b4e2520a5606518a86ef8a3789663753d20028956578829c489` |
 
 > **hash 以 `normal/index.json` 为准**：每次 `runs` 重建都会更新它（run_id、family、
 > 事件数、采集条数、quality 计数、`checksums_sha256`）。本表是 2026-12-01 的快照；
@@ -43,10 +43,26 @@ data/raw/normal/<run_id>/
   final_files.json      # 场景结束后的文件事实
   specs/                # 五个规格载荷副本（与 data/manifests/normal/specs 同字节）
   basis/collector-duty.md   # 依据文档副本（B 的岗位表）
-  inputs/               # 输入副本（readings.jsonl / device.json），用于核验 input_refs
+  inputs/               # readings.jsonl（唯一被 input_refs 登记的电力输入）+ device.json（预建配置副本）
   source/prepare_power.py   # 生成器源码归档，pin 住产出这个包的字节
   checksums.sha256
 ```
+
+### input_refs 只登记电力输入（F 阶段 2 的分组前提）
+
+`metadata.input_refs` **只有一条**：`{id: <input_id>, path: inputs/readings.jsonl}`。
+`inputs/device.json` 是预建配置的副本，**不写进 input_refs**——它曾在四个 run 里共用一个
+`device.json` 的 id，被 F/B 的"同 input id/hash 即同源"规则当成同一输入，四个 run 连成
+一个连通组，导致无法划分 train/validation（F 报的 `GROUP_SPLIT_CONFLICT`）。配置副本仍随
+包交付、被 checksums 覆盖，其 hash 也记在 `initial_files`/`final_files` 的 `content_sha256`。
+
+修正后按 input id/hash 分组只剩三组，可以直接划分：
+
+| 组（input） | run | 建议用途 |
+|---|---|---|
+| `pwr-n1-train-001` | `normal-start-001`、`normal-restart-001` | train（同 family、同输入，必须同组） |
+| `pwr-n3-short-001` | `normal-input-switch-001` | validation |
+| `pwr-n2-holdout-001` | `normal-holdout-001` | test（独立输入，从未参与规则生成） |
 
 `final_files.json` 里采集文件的 hash 等于**输入 JSONL 前 N 条的字节**（缺测/非法行原样
 保留），可以不解包就直接交叉核对；`initial_files.json` 在重启场景等于预建的前 8 条。
