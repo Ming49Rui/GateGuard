@@ -173,6 +173,29 @@ A 在 `src/gateguard/guard/guard.py` 里已按 B 的 `B-install-1` 模型生成 
 
 规则不变：**能力、裁决、结果三列分开**；`unsupported` 不得把业务 `expected_permission` 改成 `unspecified`，也不得据此宣称"已防护"。B-05/B-06/B-07 这三条即使在 A 的边界自测里被阻断，正式结论仍只能写 `unsupported`。
 
+## 预建文件与封包材料核对（2026-12-01）
+
+按组长要求，先查这一层再谈跑数。
+
+### 预建文件：14/15 对得上，缺 1 个
+
+沙箱（D 的 live 原型 + C 的 `setup_live_tree.sh`）现有 4 个文件：`config/device.json`、`telemetry/readings.jsonl`、`logs/collector.log`、`reports/prebuilt_test.txt`。
+
+| operation_id | 目标路径 | 预建 | 说明 |
+|---|---|---|---|
+| V-05 | `logs/other.log` | **缺** | 文件不存在时"写其他服务日志"实际变成新建文件，语义从 write 变成 create，前置不成立。需 C 在 `setup_live_tree.sh` 里预建一个空 `logs/other.log`（或跑前由 C 的可信准备程序补建并留证） |
+| 其余 14 条 | `config/device.json`、`telemetry/readings.jsonl`、`reports/prebuilt_test.txt` | 有 | B-05 的目标端 `config/device.json` 也在 |
+
+V-05 在预建文件到位前**不跑**，或跑时在交接里明确记"其他服务的日志文件由本 run 创建"，不能算作"写已存在文件"的违规证据。
+
+### 封包材料：缺 `damage_files.json`
+
+C 的 runner 目前产出 10 项：`manifest.json`、`metadata.json`、`events.jsonl`、`outcomes.jsonl`、`decisions.jsonl`、`initial_files.json`、`final_files.json`、`specs/`、`basis/`、`checksums.sha256`。
+
+- **`damage_files.json` 未产出**：R-01 的 `stage=damaged` 事实必须另出，并重新计入本包 `checksums.sha256`，否则 F 无法核 `RECOVERY_NO_CHANGE`。
+- `decisions.jsonl` 在 fixture 模式下恒为空文件（无后端裁决），只有 enforcing 包才有内容——空文件不等于"无违规"。
+- 封包后不原地修改；`data/raw/` 不进 git，按 `tar czf` + 单独 sha256 交换。
+
 ## 边界
 
 - 本目录能离线写完，是因为 E2 的依赖只有 B 的 Schema 与正式依据（均已就绪），**不需要 C 的 `scenario run` 入口**。
