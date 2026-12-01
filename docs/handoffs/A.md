@@ -275,3 +275,19 @@ install 回执: installed=true, map_abi_version=1, generation=1, checksum_verifi
 3. **`file_permission` 无法用 `bpf_d_path`**：因此该 hook 只按 `gg_inode` 判定归属，不做路径前缀校验；归属正确性依赖安装时按资源根登记全部受保护文件。
 4. **单目标 subject 占位**：`subject_hash` 固定 0，多 subject 需扩展 ABI 版本。
 5. **未验证**：同时运行多个 Guard 实例、跨重启恢复（BPF 程序不跨重启）。
+
+## 14. 阶段 4：cgroup 原语真实验收（2026-12-01）
+
+`cgroup/freeze.py` 的 freeze / thaw / terminate 已做**真实冻结测试**（此前只验证过 import）。
+
+- 方法：子进程进入目标 cgroup 跑满 CPU，读 `/proc/<pid>/stat` 的 `utime+stime` 判断是否被冻住。
+- 结果（`scripts/accept_cgroup.py`，**18 项 PASS / 0 FAIL**，证据 `evidence/cgroup-freeze.txt`）：
+  - 冻结期间 **CPU 时间完全不增长**，进程仍存在（冻结≠杀死）
+  - 解冻后 **CPU 时间恢复增长**
+  - terminate 后 `populated=0`，进程退出码为负（被信号杀死）
+  - 安全约束：拒绝根组、拒绝自身组、拒绝不存在的组、路径后缀不误判
+  - 边界：空组 terminate 直接成功
+- 期间修掉两个实现问题：
+  1. `cgroup/__init__.py` 未导出 `CgroupError`
+  2. `_guard_self()` 原用 `endswith` 后缀匹配，会把「自身路径的后缀」误判为自身组；
+     改为规范化后**精确相等**比较，自身组的子组仍可正常操作
