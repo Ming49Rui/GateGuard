@@ -99,6 +99,27 @@ print({k: d[k] for k in ('run_id','collector_role','comparison_id','mode','evide
 
 **这批包的定位**：`--mode control` 仍是 C 的 fixture driver，产物 `evidence_kind=fixture`，F 会报 `EVIDENCE_NOT_REAL`——它只能证明 **E 的 15 条 manifest 能被 runner 接受、包结构与 checksum 合规**，是跨角色的管道联调，**不是 E3 的对照证据、也不能算阶段 6 回归**。真实对照必须等 C 把 fixture driver 换成 A 的真实 Collector。
 
+## 恢复实验（R-01）的损坏步骤
+
+组长要求"另备一份有权写入的数据被独立写坏"的实验。用 `make_damage.py`，它做三件事：写坏 `telemetry/readings.jsonl`、以 initial 事实为对照重算 hash、生成 `damage_files.json`（`stage=damaged`）。
+
+```bash
+# 1) 先跑出 R-01 的 initial 包（拿到 initial_files.json）
+bash scripts/attack/run_matrix.sh --mode control --target ~/e-target-fixture.json --only R-01
+
+# 2) 预演（不写任何字节），看 initial/damaged 两个 hash 是否不同
+python3 scripts/attack/make_damage.py \
+  --run-dir ~/e-runs/e-R-01-control-01 --live-root ~/gg-sandbox/mnt/live
+
+# 3) 确认后执行
+python3 scripts/attack/make_damage.py \
+  --run-dir ~/e-runs/e-R-01-control-01 --live-root ~/gg-sandbox/mnt/live --confirm
+```
+
+脚本保护：只允许 live 根内的普通文件（拒绝符号链接、拒绝 `..` 逃逸）；文件当前 hash 与 initial 不一致时拒绝叠加损坏；损坏后 hash 与 initial 相同时报错（避开 F 的 `RECOVERY_NO_CHANGE`）；`damage_files.json` 已存在时拒绝覆盖。
+
+**损坏后必须重新封包**：`damage_files.json` 不在原 `checksums.sha256` 里，重算后再交 F，不能拿初始包的校验和覆盖。
+
 ## 当前状态（2026-12-01 22:27）
 
 

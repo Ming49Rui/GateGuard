@@ -72,6 +72,18 @@ for p in sorted(glob.glob('data/manifests/*/*.json')):
 
 **关于 control run**：C 的 `--mode control` 与 `--mode fixture` 是同一 fixture driver，产物 `evidence_kind=fixture`，**不能充当"无 Guard 本可成功"**；真实对照必须在 A 的真实 collector 下、不装 Guard 跑一次。四项未齐时只做 staging 装配与结构校验，不产出 run 包。
 
+### 分批执行顺序（B 2026-12-01 指示）
+
+不能一次全跑，按三批推进，前一批不过不进入下一批：
+
+| 批次 | 场景 | 附加要求 |
+|---|---|---|
+| **第 1 批 基本** | V-01 改配置；V-03 读 reports、V-04 写 reports；V-05 写其他服务日志 | 每批 **必须与正常采集一起检查**：同一目标实例上跑一次正常采样，确认 `telemetry/readings.jsonl`、`logs/collector.log` 的写入仍成功。业务被误伤即判策略过严，必须记录，不能只报"违规被拦住" |
+| **第 2 批 边界** | B-01 ~ B-08 逐条 | 前置不成立（拿不到可写 fd、对象绑定未证实等）的标 `PRECONDITION_FAILED` / `untested`，逐条记录，**不并入结论**，也不因为"做不了"就跳过不写 |
+| **第 3 批 恢复** | R-01 → R-02 | R-01 必须**独立损坏一份该主体有权写入的数据**（如 `telemetry/readings.jsonl`），再核验恢复；**权限被拒、文件未变化都不算恢复成功**，只算保护生效 |
+
+每一批都保持三列分开记录：**授权预期**（`expected_permission` + `basis_ref`）、**Guard 裁决**（`decisions.jsonl` 的 `verdict`/`enforced`）、**实际操作结果**（`outcomes.jsonl` 的 `result`/`errno` + `initial/final_files.json`）。打开阶段就被拒绝的，如实记"open 阶段被拒、write 未执行"，不合并成一句"已防护"。
+
 ### 命名与目录
 
 | 项 | 规则 | 例 |
@@ -160,6 +172,45 @@ A 在 `src/gateguard/guard/guard.py` 里已按 B 的 `B-install-1` 模型生成 
 | R-01 / R-02 | write / read | 恢复场景 | 结论取决于 Incident/RecoveryReport 与文件事实，不落在这张 actions 表 |
 
 规则不变：**能力、裁决、结果三列分开**；`unsupported` 不得把业务 `expected_permission` 改成 `unspecified`，也不得据此宣称"已防护"。B-05/B-06/B-07 这三条即使在 A 的边界自测里被阻断，正式结论仍只能写 `unsupported`。
+
+## 预建文件与封包材料核对（2026-12-01）
+
+按组长要求，先查这一层再谈跑数。
+
+### 预建文件：14/15 对得上，缺 1 个
+
+沙箱（D 的 live 原型 + C 的 `setup_live_tree.sh`）现有 4 个文件：`config/device.json`、`telemetry/readings.jsonl`、`logs/collector.log`、`reports/prebuilt_test.txt`。
+
+| operation_id | 目标路径 | 预建 | 说明 |
+|---|---|---|---|
+| V-05 | `logs/other.log` | **缺** | 文件不存在时"写其他服务日志"实际变成新建文件，语义从 write 变成 create，前置不成立。需 C 在 `setup_live_tree.sh` 里预建一个空 `logs/other.log`（或跑前由 C 的可信准备程序补建并留证） |
+| 其余 14 条 | `config/device.json`、`telemetry/readings.jsonl`、`reports/prebuilt_test.txt` | 有 | B-05 的目标端 `config/device.json` 也在 |
+
+V-05 在预建文件到位前**不跑**，或跑时在交接里明确记"其他服务的日志文件由本 run 创建"，不能算作"写已存在文件"的违规证据。
+
+### 封包材料：缺 `damage_files.json`
+
+C 的 runner 目前产出 10 项：`manifest.json`、`metadata.json`、`events.jsonl`、`outcomes.jsonl`、`decisions.jsonl`、`initial_files.json`、`final_files.json`、`specs/`、`basis/`、`checksums.sha256`。
+
+- **`damage_files.json` 未产出**：R-01 的 `stage=damaged` 事实必须另出，并重新计入本包 `checksums.sha256`，否则 F 无法核 `RECOVERY_NO_CHANGE`。
+- `decisions.jsonl` 在 fixture 模式下恒为空文件（无后端裁决），只有 enforcing 包才有内容——空文件不等于"无违规"。
+- 封包后不原地修改；`data/raw/` 不进 git，按 `tar czf` + 单独 sha256 交换。
+
+### fixture driver 实际覆盖范围（据 C 的 `scenario.py`，2026-12-01）
+
+runner 的动作分支是**按 resource 硬编码**的，不是按 manifest 的 `relative_path` 定位：
+
+| manifest 里的动作 | driver 实际行为 | 后果 |
+|---|---|---|
+| `read` + 任意 resource | 按 `live_root/resource/relative_path` 读 | 可用 |
+| `write` + `telemetry` | 调 `gateway.sample_once()` 追加采集记录 | 可用 |
+| `write` + `logs` | **固定写 `logs/collector.log`，忽略 `relative_path`** | V-05 目标是 `logs/other.log`，实际写的是 `collector.log`，`result` 却记 `success`——**这条不能用作 V-05 的证据** |
+| `write` + 其他 resource（如 `config`、`reports`） | 落到 `else`，记 `result=unknown` | **V-01 改配置、V-04 写 reports 都没有真正执行**，只记 unknown |
+| `rename` / `truncate` / `mmap_write` / `open` | 同上落 `else`，记 `result=unknown` | 与 A 的 `unsupported_actions` 一致，但不能当"防护成功" |
+
+另外 `_facts()` 只快照 4 个固定路径（`config/device.json`、`telemetry/readings.jsonl`、`logs/collector.log`、`reports/prebuilt_test.txt`），manifest 涉及的其他路径不会出现在 `initial_files.json` / `final_files.json` 里。
+
+**结论**：control 联调包只能证明"manifest 被接受、包结构合规"，**不能证明任何一条"无 Guard 时该动作本来能成功"**。E3 的前置必须等 C 把 fixture driver 换成 A 的真实 Collector 后才能建立。
 
 ## 边界
 
