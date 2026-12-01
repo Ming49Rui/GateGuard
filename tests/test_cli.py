@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from gateguard.cli import main
@@ -41,3 +42,30 @@ def test_scenario_enforcing_is_unsupported(tmp_path, capsys):
     )
     assert code == 3
     assert "CAPABILITY_UNSUPPORTED" in capsys.readouterr().out
+
+
+def test_incident_recover_dry_run_and_status(tmp_path, capsys):
+    state = tmp_path / "state"
+    code = main(
+        [
+            "incident",
+            "recover",
+            "--incident",
+            "inc-1",
+            "--point",
+            "snap-1",
+            "--request",
+            "req-1",
+            "--state-dir",
+            str(state),
+        ]
+    )
+    assert code == 0
+    job = json.loads(capsys.readouterr().out)
+    assert job["state"] == "blocked"
+    assert job["dry_run"] is True
+
+    code = main(["incident", "status", "--job", job["job_id"], "--state-dir", str(state)])
+    assert code == 0
+    loaded = json.loads(capsys.readouterr().out)
+    assert loaded["job_id"] == job["job_id"]

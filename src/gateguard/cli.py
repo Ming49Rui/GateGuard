@@ -262,28 +262,41 @@ def cmd_incident_recover(args: argparse.Namespace) -> int:
     if not _require_linux():
         _print(_error("PLATFORM_UNSUPPORTED", "incident recover is Linux-only."))
         return EXIT_UNSUPPORTED
-    _print(
-        _error(
-            "NOT_IMPLEMENTED",
-            "Response.recover is not wired yet; baseline/switch/rebind must be implemented first.",
-            context={"incident": args.incident, "point": args.point, "request": args.request},
-        )
+    try:
+        from .response.service import Response
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("INTERNAL_ERROR", f"recovery service unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+
+    response = Response(args.state_dir)
+    job = response.recover(
+        incident_id=args.incident,
+        point_id=args.point,
+        request_id=args.request,
+        live_root=args.live_root,
+        snapshot=args.snapshot,
+        dry_run=not args.execute,
     )
-    return EXIT_UNSUPPORTED
+    _print(job.as_dict())
+    return EXIT_UNSUPPORTED if args.execute else EXIT_OK
 
 
 def cmd_incident_status(args: argparse.Namespace) -> int:
     if not _require_linux():
         _print(_error("PLATFORM_UNSUPPORTED", "incident status is Linux-only."))
         return EXIT_UNSUPPORTED
-    _print(
-        _error(
-            "NOT_IMPLEMENTED",
-            "Response.status is not wired yet.",
-            context={"job": args.job},
-        )
-    )
-    return EXIT_UNSUPPORTED
+    try:
+        from .response.service import Response
+    except Exception as exc:  # noqa: BLE001
+        _print(_error("INTERNAL_ERROR", f"recovery service unavailable: {exc}"))
+        return EXIT_UNSUPPORTED
+
+    job = Response(args.state_dir).status(args.job)
+    if job is None:
+        _print(_error("DATA_INVALID", f"recovery job not found: {args.job}"))
+        return EXIT_ARG
+    _print(job.as_dict())
+    return EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -367,15 +380,20 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--mode", choices=("control", "fixture", "enforcing"), default="control")
     run.set_defaults(func=cmd_scenario_run)
 
-    incident = sub.add_parser("incident", help="recovery commands (not wired yet)")
+    incident = sub.add_parser("incident", help="recovery jobs (plan/status; execution requires A/B)")
     incident_sub = incident.add_subparsers(dest="incident_command", required=True)
-    recover = incident_sub.add_parser("recover", help="start a manual recovery (placeholder)")
+    recover = incident_sub.add_parser("recover", help="create a recovery job; dry-run by default")
     recover.add_argument("--incident", required=True)
     recover.add_argument("--point", required=True)
     recover.add_argument("--request", required=True)
+    recover.add_argument("--state-dir")
+    recover.add_argument("--live-root")
+    recover.add_argument("--snapshot")
+    recover.add_argument("--execute", action="store_true", help="request execution; currently unsupported")
     recover.set_defaults(func=cmd_incident_recover)
-    status = incident_sub.add_parser("status", help="query a recovery job (placeholder)")
+    status = incident_sub.add_parser("status", help="query a recovery job")
     status.add_argument("--job", required=True)
+    status.add_argument("--state-dir")
     status.set_defaults(func=cmd_incident_status)
 
     return parser
