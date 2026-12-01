@@ -97,7 +97,19 @@ A 发布 `map-abi.md`，B 确认四点后冻结为 **v1.0**：
 3. 规则载荷 JSON 增加 `rule_id`；v0.1 只支持 exact/allow，目录规则报 `CAPABILITY_UNSUPPORTED`；完整 Bundle 仍需 scope/checksum 等。
 4. binding generation 由 **C 统一分配、B 携带、A 核验**：`uint64` 从 1 起，重新绑定才递增，A 安装时核对 `binding_id+generation` 与可信登记**完全一致**。
 
-### 8.1 Demo 2 遗留问题（未解决，需在 install 落地时规避）
+### 8.2 map ABI v1.1 修订（2026-12-01，响应 B 对 v1.0 的五点意见）
+
+B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了五点，暂不签收 v1.0。已修订为 v1.1（`map-abi.md`），核心变更：
+
+1. **§3.1 布局**：保留字段、明确偏移（0/4/8/16/20/24，总 56B 对齐 8B），`binding_generation` 用 `__u64`，新增 `reserved0` 命名填充，`_Static_assert` 固定；§4 改自然对齐、去 `#pragma pack`。
+2. **§3.2 key 区分文件**：加入 `path_hash`（基于拼接路径），解决 config/a.json vs b.json 的 key 碰撞；碰撞识别改为用户态用可信 ResourceCatalog 原始 ID 检测。
+3. **§3.3 路径基准统一**：`relative_path` 存「相对 live_root 拼接路径」，内容 ≤239 UTF-8 字节（含 NUL），长度检查针对拼接后编码，超长拒绝。
+4. **§2/§8.2 scope 落实**：新增 `gg_scope` 表存 (subject,resource) 保护范围；裁决=查 scope→查 rules，scope 内无规则默认 deny，scope 外放行。
+5. **§7 原子切换**：选定 map-in-map（`gg_genmap` 外层 hash-of-maps 引用四张内层表），整代原子切换，杜绝「先切规则再更新 meta」的版本不一致。
+
+待冻结项（§10）：PolicyBundle 完整字段名、checksum 口径、Capabilities/Bindings 样例——需 B 交付后固定。
+
+### 8.3 Demo 2 遗留问题（未解决，需在 install 落地时规避）
 
 - cgroup 识别逻辑正确（每个 GNOME 终端 = 独立 cgroup scope，验证须同终端）。
 - 但 `char[256]` 作 map key 匹配失败，即使显式清零仍 `no match, allow`。
