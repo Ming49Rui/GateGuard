@@ -255,11 +255,23 @@ install 回执: installed=true, map_abi_version=1, generation=1, checksum_verifi
 ✅ 读 /etc/hostname（scope 外系统文件）        rc=0
 ```
 
-### 13.4 仍未完成（如实记录）
+### 13.4 原缺口 → 现已完成（2026-12-01 更新）
 
-1. ~~`install_epoch` 未实现~~ → **已实现**（`gg_active` value 含 slot+install_epoch，一次 update 原子切换；A 侧持久化到 `.install_state.json`，重启不重置；与 binding_generation 独立）。证据 `evidence/install-epoch-inode-gen.txt`。
-2. **同一活跃实例的连续 policy 更新入口缺失**：`install()` 每次新建 skeleton；尚不支持在已驻留实例上热更新（需 daemon 化）。
-3. **`set_mode` 后端未实现**：明确报 `GuardError`，未提供 learning/permissive 切换。
-4. **跨挂载点 / bind mount / O_TMPFILE** 未测。
-5. ~~`gg_inode` 未随代次切换~~ → **已改为 `gen_inode`**（ARRAY_OF_MAPS 双槽），随 `gg_active` 整体换代，旧代不残留。
-6. **partial write failure 中途回滚** 未测（仅测了"未提交不切换"）。
+| 原缺口 | 现状 |
+|---|---|
+| `install_epoch` 未实现 | ✅ 已实现（`gg_active{slot, install_epoch}` 单点原子切换；A 侧持久化，重启不重置） |
+| 同一实例热更新入口缺失 | ✅ 已实现（`guard_daemon` 常驻后端，INSTALL 命令换非活跃槽，实测槽位 0↔1 切换） |
+| `set_mode` 后端未实现 | ✅ 已实现（`gg_mode` 三态 + `MODE` 命令 + 回读核验；learning 只记 would-deny） |
+| `gg_inode` 未随代次切换 | ✅ 已改为 `gen_inode`（双槽，随 `gg_active` 整体换代） |
+| 跨挂载点 / bind mount / O_TMPFILE 未测 | ✅ 已测（O_TMPFILE 被拒；bind mount 覆盖后写入仍被拦截） |
+| partial write failure 未测 | ✅ 已测（坏 bundle 回执 failed，slot 与 epoch 均不变） |
+
+验收脚本：`scripts/accept_guard.py`，**21 项全通过**（证据 `evidence/daemon-hot-update.txt`）。
+
+### 13.5 目前仍存在的限制（非缺口，属设计约束）
+
+1. **daemon 生命周期**：当前是上层 Python 进程的子进程，上层退出后 daemon 结束、BPF 卸载。生产应由 systemd 托管常驻。
+2. **`gg_mode` 为全局单值**：尚不支持按 subject 分模式。
+3. **`file_permission` 无法用 `bpf_d_path`**：因此该 hook 只按 `gg_inode` 判定归属，不做路径前缀校验；归属正确性依赖安装时按资源根登记全部受保护文件。
+4. **单目标 subject 占位**：`subject_hash` 固定 0，多 subject 需扩展 ABI 版本。
+5. **未验证**：同时运行多个 Guard 实例、跨重启恢复（BPF 程序不跨重启）。

@@ -329,3 +329,40 @@ struct gg_scope_val {
 - `file_open`：`f_flags & O_ACCMODE` 判定（`O_WRONLY/O_RDWR` → write，`O_RDONLY` → read；**不用 `f_mode`**，该 hook 中未初始化）。
 - `file_permission`：`MAY_WRITE|MAY_APPEND` → write，`MAY_READ` → read；用 `gg_inode` 的动作位图（bit0=read, bit1=write）判定。
 - `gg_inode` 由安装时**登记所有受保护文件**（含无 allow 规则的）生成；**未登记的文件视为系统文件放行**，避免误拦 `cat`/`ls` 等。
+
+## 14. v1.3：运行模式与常驻后端（2026-12-01）
+
+### 14.1 新增 `gg_mode`
+
+```c
+struct { __u32 key; __u32 value; }  // ARRAY(1)
+// value: 0=learning, 1=permissive, 2=enforcing
+```
+
+- `learning` / `permissive`：命中拒绝条件时只 `bpf_printk` 记 `would-deny`，返回 0（不阻断）。
+- `enforcing`：返回 `-EPERM`。
+- **默认 learning**，避免安装尚未确认时阻断业务；由上层显式切到 enforcing 并回读核验。
+- 判定顺序：先做目标 cgroup / scope / 规则匹配，仅在"本应拒绝"处按 mode 决定返回值，
+  因此 learning 模式下审计记录与 enforcing 模式的判定完全一致（可用于 dry-run）。
+
+### 14.2 常驻后端 `guard_daemon`
+
+- 进程常驻，BPF 程序只 attach 一次；后续安装只换 map 内容 —— **真热更新**。
+- 协议（stdin 收命令，stdout 回执，均 flush）：
+
+| 命令 | 回执 |
+|---|---|
+| `INSTALL <bundle_file> <epoch>` | `RECEIPT status=installed ... slot=<s>` 或 `RECEIPT status=failed reason=<r>` |
+| `MODE <learning\|permissive\|enforcing>` | `MODE_OK enforced=<0\|1> mode=<name>` 或 `MODE_ERR reason=...` |
+| `STATUS` | `STATUS slot=<s> install_epoch=<e> mode=<name>` |
+| `STOP` | `BYE` |
+
+- 安装流程：解析 bundle → 建新代到**非活跃槽** → 填 5 个 `gen_*` 槽位 → 一次 update
+  `gg_active{slot, install_epoch}` 切换 → 关闭旧代 fd。任一步失败都**不切换**，旧代保持生效。
+- 验收：`scripts/accept_guard.py`，21 项全通过（含热更新槽位切换、partial failure 不切换、
+  O_TMPFILE / bind mount 边界）。
+
+### 14.3 已知约束
+
+- daemon 目前是上层进程的子进程，上层退出后 daemon 结束、BPF 卸载。生产应交给 systemd 托管。
+- `gg_mode` 为全局单值，尚不支持按 subject 分模式。
