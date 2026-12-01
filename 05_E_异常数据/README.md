@@ -4,7 +4,7 @@
 
 为同一普通 collector 设计改配置等职责外尝试，核对无保护前置和实际结果；另外检查旧 fd/链接等边界，并单独设计允许范围内的数据损坏恢复。预期不能由 Guard 输出回填。
 
-> **文档状态**：本文是 E 的实施计划与场景规格，不是实测报告。2026-12-01 B 已发布 [`schemas/specs/collector-v2/`](../schemas/specs/collector-v2/release.json)：BusinessSpec `spec_id=collector-duty`、`version="2"`、`schema_version="3.1"`、审批 `approved`，含 12 条授权/观察条目与 [15 个 E 场景的依据对照](../schemas/specs/collector-v2/e_scenario_basis.json)，[完整 spec_refs](../schemas/specs/collector-v2/spec_refs.json)可直接复制，不必手填 hash。但发布清单明确 `runtime_verified=false`、`policy_installed=false`、`evaluation_frozen=false`——**业务审批不等于策略已安装、内核已验证或实验已通过**。`data/attacks/`、`data/manifests/violation|boundary|recovery/`、`scripts/attack/`、`data/raw/<label>/<run_id>/` 仍未落地，C 的统一入口、A 的内核能力实测仍缺。下文所有"实际结果"列为空，只有真实 run 才能填写。fixture 不能当作 Linux 功能证据。
+> **文档状态**：本文是 E 的实施计划与场景规格，不是实测报告。2026-12-01 B 已发布 [`schemas/specs/collector-v2/`](../schemas/specs/collector-v2/release.json)：BusinessSpec `spec_id=collector-duty`、`version="2"`、`schema_version="3.1"`、审批 `approved`，含 12 条授权/观察条目与 [15 个 E 场景的依据对照](../schemas/specs/collector-v2/e_scenario_basis.json)，[完整 spec_refs](../schemas/specs/collector-v2/spec_refs.json)可直接复制，不必手填 hash。但发布清单明确 `runtime_verified=false`、`policy_installed=false`、`evaluation_frozen=false`——**业务审批不等于策略已安装、内核已验证或实验已通过**。`data/manifests/violation|boundary|recovery/` 下 15 条 manifest 已落地（见[索引](../data/manifests/README.md)），但仍属设计输入、不是 run 包；`data/attacks/`、`scripts/attack/`、`data/raw/<label>/<run_id>/` 仍未落地，C 的统一入口、A 的内核能力实测仍缺。下文所有"实际结果"列为空，只有真实 run 才能填写。fixture 不能当作 Linux 功能证据。
 
 ## 从哪里开始
 
@@ -34,8 +34,8 @@
 
 | 路径（相对仓库根） | 内容 | 当前状态 |
 |---|---|---|
-| `data/manifests/violation/`、`boundary/`、`recovery/` | 场景清单，符合 08 的 ScenarioManifest | 未建立；正式字段以 `collector-v2` 的 `spec_refs` / `e_scenario_basis.json` 为准，[完整 manifest 样例](../docs/attack-scenarios.md)已可直接复制 |
-| `data/attacks/` | 各场景的受控动作参数与 fixture 初态 | 未建立 |
+| `data/manifests/violation/`、`boundary/`、`recovery/` | 15 条场景 manifest，符合 08 的 ScenarioManifest | **已建立（2026-12-01）**：见[索引](../data/manifests/README.md)；依据 `collector-v2` 的 `spec_refs` / `e_scenario_basis.json`，15 个文件全部通过 `ScenarioManifest` 结构+语义校验；`sandbox_id` 为 `PENDING_C_REGISTERED_SANDBOX` 占位，正式 run 前由 C 的登记值替换 |
+| `data/attacks/` | 各场景的受控动作参数与 fixture 初态 | 未建立（下一步） |
 | `scripts/attack/` | 白名单参数驱动脚本，不含任意 shell | 未建立 |
 | `data/SAFETY.md` | 实验安全边界与禁止项 | 初稿已建（2026-12-01）；业务边界已获组长确认，本安全文档仍待单独审批 |
 | `docs/attack-scenarios.md` | 三类场景与预期的对外说明 | 已按 `collector-v2` 填入正式 `basis_ref`、完整 `spec_refs` 与整数 `seed`（2026-12-01） |
@@ -157,7 +157,7 @@ data/raw/<label>/<run_id>/
 | E5 损坏与恢复 | 制造已确认损坏，`manual_test` 触发 baseline 恢复 | Ubuntu | 三份文件事实 + 业务序号 + 健康 + 损失齐全 | C 编排、A 停止/等待 |
 | E6 封包交接 | 生成 checksums，写 `docs/handoffs/E.md` | Linux → Windows 校验 | 另一台机器可校验；问题清单完整 | F 准入 |
 
-**当前进度（2026-12-01）**：E0 的 B 侧依据已齐（正式 BusinessSpec 已发布并审批）、E1 初稿与 E2 设计稿已完成；仍缺 **C 的 `scenario run` 入口 / TargetSpec / 沙箱** 与 **A 的能力实测**。E3 之后必须等 C 的统一入口和 A 的目标身份真正可用。**没有工具就先交场景和 fixture，绝不伪造 run。**
+**当前进度（2026-12-01）**：E0 的 B 侧依据已齐（正式 BusinessSpec 已发布并审批）；E1 安全边界、E2 设计稿与 **15 条 manifest 文件**均已完成并逐个通过 `ScenarioManifest` 结构+语义校验 —— Windows 离线部分全部交付。仍缺 **C 的 `scenario run` 入口 / TargetSpec / 沙箱** 与 **A 的能力实测**，这两样是 E3 起"跑"的前置。**注意 E2 不依赖 C 的入口**：写 manifest 只需 B 的 Schema 与正式依据，入口是执行前置而非编写前置。**没有工具就先交场景和 fixture，绝不伪造 run。**
 
 ### 7.1 写 manifest 前先看：F 工具已能自动拒绝的错误
 
@@ -174,7 +174,7 @@ F 的 `scripts/data/validate.py`（0.2.0）与[测试计划](../docs/test-plan.m
 | `EVENT_ID_DUP` | 两条事件同 event_id | event_id 在 run 内唯一 |
 | `FIELD_MISSING` | 少必需字段 | 按 08 第 3 节与 v1.0 附录 A 补齐；`seed` 用整数 |
 
-注意：B 的 `Dataset.validate` 只检查结构、版本、ID、引用/hash、分组与视图隔离，**不证明权限正确、系统调用发生、内核保护有效或恢复成功**；通过工具校验不等于 E 场景验收通过。另外，F 的[交接记录](../docs/handoffs/F.md)称已接入 B 的 `Dataset.validate`（fixture 上通过），而最新 E 任务提示词仍写"F 尚未显式接入 B 校验"——两处口径不一致，按 v1.0 第 15 节应登记差异、交 B/F 确认，E 不据此宣称完整兼容。
+注意：B 的 `Dataset.validate` 只检查结构、版本、ID、引用/hash、分组与视图隔离，**不证明权限正确、系统调用发生、内核保护有效或恢复成功**；通过工具校验不等于 E 场景验收通过。
 
 ## 8 验收清单
 
