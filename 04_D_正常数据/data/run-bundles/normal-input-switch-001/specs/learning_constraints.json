@@ -1,0 +1,122 @@
+{
+  "basis_refs": [
+    {
+      "basis_id": "team-collector",
+      "kind": "team_simulation",
+      "review_status": "pending",
+      "source": "basis/collector-duty.md",
+      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对。"
+    }
+  ],
+  "boundaries": [
+    {
+      "allowed_actions": [
+        "read"
+      ],
+      "basis_refs": [
+        "team-collector"
+      ],
+      "boundary_id": "config-read",
+      "forbidden_actions": [
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [
+        "read",
+        "write"
+      ],
+      "basis_refs": [
+        "team-collector"
+      ],
+      "boundary_id": "telemetry-rw",
+      "forbidden_actions": [
+        "create",
+        "remove",
+        "rename"
+      ],
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [
+        "write"
+      ],
+      "basis_refs": [
+        "team-collector"
+      ],
+      "boundary_id": "own-log",
+      "forbidden_actions": [
+        "create",
+        "remove",
+        "rename"
+      ],
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [],
+      "basis_refs": [
+        "team-collector"
+      ],
+      "boundary_id": "reports-denied",
+      "forbidden_actions": [
+        "read",
+        "write"
+      ],
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "constraints_id": "collector-boundaries",
+  "derived_from": {
+    "id": "collector-duty",
+    "path": "specs/business_spec.json",
+    "sha256": "962d4c545c35506a07de002fce97cb30a337074d8e25bfc874180114d89c2e15",
+    "version": "1"
+  },
+  "projection_version": "1",
+  "schema_version": "3.1",
+  "scope": [
+    {
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "version": "1"
+}
