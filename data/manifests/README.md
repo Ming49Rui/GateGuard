@@ -150,9 +150,9 @@ python scripts/data/validate.py --run data/raw/<label>/<run_id>
 - `metadata.json` 的 `collector_role` 必须是 `E`、`comparison_id` 必须非 null，否则配对作废、F 无法判同组。
 - 封包后不原地修改；`data/raw/` 不进 git，按 `tar czf` + 单独 sha256 交换。
 
-## 能力映射（据 A 的 `Guard.capabilities()` 实现，2026-12-01）
+## 能力映射（据 A 的真实能力记录，2026-12-01）
 
-A 在 `src/gateguard/guard/guard.py` 里已按 B 的 `B-install-1` 模型生成 Capabilities：`actions` 只有 `read`/`write` 标 `supported`，`unsupported_actions` 列出 `open/create/remove/rename/truncate/mmap_write/exec/connect`。据此 15 条场景的**能力列**如下（这是按实现映射，正式记录待 A 落盘后核对）：
+A 已把真实能力记录提交为 `evidence/joint-run/capabilities.json`（`capability_id=cap:joint-20261201-231820`、`evidence_kind=real`、Ubuntu 7.0.0-43-generic）：`actions` 只有 `read`/`write` 标 `supported`，`unsupported_actions` 列出 `open/create/remove/rename/truncate/mmap_write/exec/connect`。据此 15 条场景的**能力列**如下：
 
 | operation_id | operation | 能力状态 | 对结论的影响 |
 |---|---|---|---|
