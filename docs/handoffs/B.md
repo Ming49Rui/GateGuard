@@ -2,6 +2,20 @@
 
 日期 2026-12-01；实现 B-0.1.0；schema 3.1。范围为用户确认的第 1—3 阶段：权限表草案、共同模型/校验、精确规则生成/判断/解释/正常回放。
 
+## 最新：修复合并冲突并交付 Policy.compile
+
+本轮基于 main 5336313，清理 contracts/__init__.py、models.py、schema.py 中已进入提交的冲突标记和相同重复内容，未改变模型字段。安装样例和 collector-v2 业务依据校验已恢复通过。下方“compile 未实现”的内容均为历史记录。
+
+`Policy.compile(profile, capabilities, bindings) -> PolicyBundle` 已可调用。它只接受审核后的精确规则、显式非 fixture 的 Profile、real 能力/绑定和全部 required checks/read/write supported；核对 boot/service/subject 和审核时的目录 id/version/hash。保持完整 scope，展开 read/write，保留 rule_id 和资源根相对路径；拒绝目录、未登记文件、重复授权、hash 碰撞、路径/传输限制和展开后的容量超限。不修改输入、不审批、不执行安装。
+
+C 的接入方式：调用 compile，使用返回值 `.to_dict()`；用 contracts.io.write_json 将传入的三份记录原样写为 profile.json/capabilities.json/bindings.json，写出 bundle.json，并随包带 Bindings 引用的 catalogs/evidence。三个 Ref 的 sha256 按 B 的 json_bytes 序列化计算，不能编译后重新修改输入或换一种文件排版。调用细节见 [接口说明](../interfaces.md)。
+
+已增加从 B 编译结果到 A Guard.prepare_install 的数据准备集成测试，使用合成的审核/能力快照，不调用 Linux；确认四个 scope/四条载荷、实际配置路径以及 prepared.installed=false。正式 Linux 的当前登记、证据、对象身份和安装回执仍由 A/C 核验。本轮未改 A/C 程序、统一 CLI 或根依赖，也没有创建新的文档/分发包。
+
+仍未交付 Incident/Snapshot/RecoveryReport 的完整模型、目录归纳或恢复执行。C 的 enforcing/GuardAdapter 和统一场景入口还需接入此编译器；不能把编译通过写成整个项目已完成。
+
+本轮实测：B 全量 unittest 79 项，78 通过/1 软链接权限跳过，0 失败/错误（42.864 秒）；F 的 19 项全部通过（13.737 秒）。安装样例、正式业务规格发布包校验通过；60 个已跟踪 Python 文件 AST 语法检查及冲突标记、差异空白检查通过。真实 Linux 安装未在本轮重跑。本轮修改仍在本地，未提交/推送。
+
 ## 2026-12-01 后续：业务依据版本 2
 
 用户已明确兼任组长/B 并确认权限边界。本次在 `schemas/specs/collector-v2/` 发布 approved 的 BusinessSpec 版本 2、完整配套规格/hash和 15 个 E 场景引用；见 [E 交接文件](../E_权限依据交接.md)。下方首批 fixture 的 pending 和未测记录保持为历史事实，不回填审批。C 的真实动作、A 的能力及正式策略安装/恢复仍待验证。

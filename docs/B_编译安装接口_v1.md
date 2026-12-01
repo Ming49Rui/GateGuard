@@ -41,7 +41,7 @@ from gateguard.contracts import Capabilities, Bindings, PolicyBundle
 from gateguard.contracts.install import canonical_bundle_bytes, bundle_checksum
 ```
 
-`Policy.compile` 仍明确返回 `CAPABILITY_UNSUPPORTED`。本次交付模型和校验工具，不把手写样例称为编译结果。待 A 修正并冻结布局、A/C 提供真实输入后再实现和验收编译安装。
+`Policy.compile` 现已实现 B-install-1 exact 编译，返回 PolicyBundle；要求正式审核、匹配的目录基线以及 real/supported 的能力与绑定。当前手写 fixture 保持不可安装，不改写为真实编译成果。C 的序列化/调用方式见 [当前接口说明](interfaces.md)；真实 Linux 联合安装尚需验证。
 
 所有下表字段均为**必需**，没有未列出的扩展字段；允许 null 的位置会注明。三个记录均含 schema_version="3.1"、contract_version="B-install-1"。JSON 的 uint64 使用整数，范围 1..18446744073709551615，不能经过 double/JavaScript Number 取整；跨语言解析器必须保留整数精度。样例 generation=1，实际从 C 的持久登记复制。
 

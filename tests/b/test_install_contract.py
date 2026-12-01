@@ -15,6 +15,8 @@ from gateguard.contracts import Bindings, Capabilities, ContractError, PolicyBun
 from gateguard.contracts.install import (bundle_checksum, canonical_bundle_bytes, check_bundle_context,
                                        fnv1a32, joined_path, seal_bundle)
 from gateguard.contracts.io import digest
+from gateguard.policy import Policy
+from unittest.mock import patch
 
 
 def read(path):
@@ -186,6 +188,137 @@ class InstallContractTests(unittest.TestCase):
         with self.assertRaises(ContractError) as error:
             self.context()
         self.assertIn("hash collision", error.exception.message)
+
+
+class PolicyCompileTests(unittest.TestCase):
+    """Synthetic trusted-record inputs exercise data preparation, never Linux."""
+
+    def setUp(self):
+        InstallContractTests.setUp(self)
+        self.profile["status"] = "approved"
+        self.profile["approval"] = {"status": "approved", "reviewer": "unit-test-only", "reviewed_at": "2026-12-01T00:00:00Z"}
+        self.profile["backend_requirements"]["fixture_only"] = False
+        for key in ("subject_catalog_ref", "resource_catalog_ref"):
+            self.profile["backend_requirements"][key] = copy.deepcopy(self.bindings[key])
+        for rule in self.profile["rules"]:
+            rule["review_status"] = "approved"
+        for record in (self.cap, self.bindings):
+            record["evidence_kind"] = "real"
+        self.bindings["target"]["launch_info"]["evidence_kind"] = "real"
+        evidence = {"id": "synthetic-unit-evidence", "version": "1", "path": "evidence.txt", "sha256": digest(b"synthetic unit evidence")}
+        for probe in [*self.cap["actions"].values(), *self.cap["checks"].values()]:
+            probe.update(status="supported", evidence_refs=[evidence])
+
+    def compile(self):
+        return Policy.compile(self.profile, self.cap, self.bindings)
+
+    def test_compiled_bundle_reaches_A_prepare_without_claiming_installed(self):
+        from gateguard.guard import Guard
+        from gateguard.contracts.install import check_bundle_context
+        before = copy.deepcopy((self.profile, self.cap, self.bindings))
+        bundle = self.compile()
+        check_bundle_context(bundle, self.cap, self.bindings, self.profile, self.subjects, self.resources)
+        guard = Guard()
+        with patch.object(guard, "_load_state", return_value={}):
+            prepared = guard.prepare_install(bundle, self.bindings, self.cap)
+        self.assertFalse(prepared.summary()["installed"])
+        self.assertIsNone(guard._installed)
+        self.assertEqual((len(prepared.rules), len(prepared.scopes)), (4, 4))
+        self.assertEqual(prepared.rules[0]["absolute_path"], "/srv/gateguard/live/config/device.json")
+        self.assertEqual(before, (self.profile, self.cap, self.bindings))
+        self.assertEqual(bundle.to_dict(), self.compile().to_dict())
+
+    def test_compiler_references_match_the_bytes_C_writes(self):
+        from gateguard.contracts.io import write_json, Package
+        bundle = self.compile()
+        with tempfile.TemporaryDirectory(dir=ROOT / "tmp") as work:
+            root = Path(work)
+            for field, record in (("profile_ref", self.profile), ("capabilities_ref", self.cap), ("bindings_ref", self.bindings)):
+                write_json(root / bundle[field]["path"], record)
+                Package(root).reference(bundle[field])
+        self.assertEqual(bundle.binding_generation, self.bindings["generation"])
+
+    def test_compiler_rejects_unreviewed_and_fixture_inputs(self):
+        for what in ("profile", "rule", "fixture", "cap", "binding"):
+            with self.subTest(what=what):
+                self.setUp()
+                if what == "profile":
+                    self.profile["status"] = "candidate"
+                    self.profile["approval"]["status"] = "pending"
+                elif what == "rule": self.profile["rules"][0]["review_status"] = "pending"
+                elif what == "fixture": self.profile["backend_requirements"]["fixture_only"] = True
+                elif what == "cap": self.cap["evidence_kind"] = "fixture"
+                else:
+                    self.bindings["evidence_kind"] = "fixture"
+                    self.bindings["target"]["launch_info"]["evidence_kind"] = "fixture"
+                with self.assertRaises(ContractError): self.compile()
+
+    def test_compiler_rejects_unverified_actions_and_checks(self):
+        for group, name in (("actions", "read"), ("checks", "atomic_install")):
+            with self.subTest(group=group):
+                self.setUp()
+                self.cap[group][name]["status"] = "unverified"
+                with self.assertRaises(ContractError) as error: self.compile()
+                self.assertEqual(error.exception.code, "CAPABILITY_UNSUPPORTED")
+
+    def test_compiler_rejects_changed_catalog_boot_and_missing_file(self):
+        for what in ("catalog", "boot", "file"):
+            with self.subTest(what=what):
+                self.setUp()
+                if what == "catalog": self.bindings["resource_catalog_ref"]["sha256"] = "0" * 64
+                elif what == "boot": self.cap["host"]["boot_id"] = "other-boot"
+                else: self.bindings["resources"][0]["files"] = []
+                with self.assertRaises(ContractError): self.compile()
+
+    def test_compiler_never_infers_scope_from_allow_rules(self):
+        self.profile["rules"] = []
+        bundle = self.compile()
+        self.assertEqual(len(bundle.scope), 4)
+        self.assertEqual(bundle.rules, [])
+
+    def test_compiler_rejects_directory_and_duplicate_grants(self):
+        self.profile["rules"][0]["resource"].update(match="directory", recursive=False, max_depth=1)
+        with self.assertRaises(ContractError): self.compile()
+        self.setUp()
+        self.profile["rules"].append({**copy.deepcopy(self.profile["rules"][0]), "rule_id": "duplicate-grant"})
+        with self.assertRaises(ContractError): self.compile()
+
+    def test_compiler_checks_absolute_backend_path_and_uint64(self):
+        self.bindings["generation"] = 18446744073709551615
+        self.assertEqual(self.compile().binding_generation, 18446744073709551615)
+        self.bindings["mount"]["live_root"] = "/" + "a" * 230
+        self.bindings["target"]["launch_info"]["live_root"] = self.bindings["mount"]["live_root"]
+        with self.assertRaises(ContractError): self.compile()
+
+    def test_compiler_rejects_unrepresentable_scope_root(self):
+        self.bindings["resources"][0]["root_relative_path"] = "config space"
+        with self.assertRaises(ContractError) as error: self.compile()
+        self.assertEqual(error.exception.code, "CAPABILITY_UNSUPPORTED")
+
+    def test_compiler_rejects_catalog_hash_collision_even_without_allow(self):
+        for name in ("costarring", "liquid"):
+            resource = copy.deepcopy(self.bindings["resources"][0])
+            resource.update(resource_id=name, root_relative_path=name, files=[])
+            self.bindings["resources"].append(resource)
+        with self.assertRaises(ContractError) as error: self.compile()
+        self.assertIn("hash collision", error.exception.message)
+
+    def test_compiler_checks_capacity_after_expanding_actions(self):
+        prototype = self.profile["rules"][1]
+        self.assertEqual(set(prototype["actions"]), {"read", "write"})
+        self.profile["rules"] = []
+        self.bindings["resources"][1]["files"] = []
+        for i in range(2049):
+            rule = copy.deepcopy(prototype)
+            rule["rule_id"] = f"capacity:{i}"
+            rule["resource"]["relative_path"] = f"file{i}.jsonl"
+            self.profile["rules"].append(rule)
+            file = copy.deepcopy(self.bindings["resources"][0]["files"][0])
+            file["relative_path"] = rule["resource"]["relative_path"]
+            self.bindings["resources"][1]["files"].append(file)
+        with self.assertRaises(ContractError) as error: self.compile()
+        self.assertEqual(error.exception.code, "PRECONDITION_FAILED")
+        self.assertIn("capacity", error.exception.message)
 
 
 if __name__ == "__main__":
