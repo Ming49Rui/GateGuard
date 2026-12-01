@@ -60,6 +60,9 @@ def check_match(item: dict, location: str) -> None:
 
 
 def semantic_record(name: str, data: dict) -> None:
+    if name in ("Capabilities", "Bindings", "PolicyBundle"):
+        from .install import validate_install_semantics
+        validate_install_semantics(name, data)
     if name in ("BusinessSpec", "Profile"):
         approval = data["approval"]
         if approval["status"] == "approved" and (approval["reviewer"] is None or approval["reviewed_at"] is None):
@@ -126,6 +129,9 @@ class Rule(Record): schema_name = "Rule"
 class Profile(Record): schema_name = "Profile"
 class Decision(Record): schema_name = "Decision"
 class LearnConfig(Record): schema_name = "LearnConfig"
+class Capabilities(Record): schema_name = "Capabilities"
+class Bindings(Record): schema_name = "Bindings"
+class PolicyBundle(Record): schema_name = "PolicyBundle"
 
 
 def checked(name: str, data: Any, location: str = "") -> dict:

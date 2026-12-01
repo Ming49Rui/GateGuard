@@ -1,0 +1,14 @@
+# Guard 端到端验证（Python install -> bundle -> C loader -> BPF LSM）
+# 实测输出：
+#   Bundle 解析: target=... rules=1 scopes=1 abi=1 gen=1
+#   代已构建: target=8 meta=10 scope=15 rules=16
+#   inode 白名单: /tmp/ggprod/allowed.txt ino=1442000 dev=8388610
+#   ACTIVE GEN = 0
+#   Guard 已挂载（bundle 驱动）
+#   写白名单 allowed 退出码=0（允许）
+#   写非白名单 target 退出码=1（EPERM）
+#   文件内容：allowed.txt=OK, target.txt=ORIG-T（未被改写）
+# 计数器诊断：进入=118 cgroup匹配=5 写意图=2 取到路径=2 在scope=2 命中allow=1 deny=1
+status=verified
+hooks=lsm/file_open,lsm/file_permission
+atomic_switch=map-in-map four ARRAY_OF_MAPS + gg_active

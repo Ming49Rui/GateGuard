@@ -1,0 +1,82 @@
+{
+  "actions": {
+    "read": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    },
+    "write": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    }
+  },
+  "backend": "bpf_lsm",
+  "capability_id": "fixture:capabilities:1",
+  "checks": {
+    "atomic_install": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    },
+    "bpf_lsm": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    },
+    "btf": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    },
+    "cgroup_v2": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    },
+    "object_resolution": {
+      "detail": "字段样例；没有执行 Linux 能力探测。",
+      "evidence_refs": [],
+      "status": "unverified"
+    }
+  },
+  "contract_version": "B-install-1",
+  "evidence_kind": "fixture",
+  "host": {
+    "architecture": "x86_64",
+    "boot_id": "fixture-boot",
+    "distribution": "fixture-linux",
+    "distribution_version": "example",
+    "kernel_release": "unverified",
+    "lsm": [],
+    "tool_versions": {
+      "bpftool": null,
+      "clang": null,
+      "libbpf": null,
+      "python": null
+    }
+  },
+  "limitations": [
+    "仅为字段和 checksum 联调样例；所有运行标识为虚构值，不能安装。",
+    "A 的 v1.1 原子切换布局尚待修订和 Linux 实测。"
+  ],
+  "limits": {
+    "max_path_bytes": 239,
+    "max_rules": 4096,
+    "max_scope_entries": 4096,
+    "policy_version_bytes": 32
+  },
+  "map_abi_version": 1,
+  "observed_at": "2026-12-01T00:00:00Z",
+  "schema_version": "3.1",
+  "unsupported_actions": [
+    "open",
+    "create",
+    "remove",
+    "rename",
+    "truncate",
+    "mmap_write",
+    "exec",
+    "connect"
+  ]
+}

@@ -1,0 +1,12 @@
+# Demo3：16 字节 gg_rule_key 内核态匹配验证
+# 方法：char[256] key 改为 struct gg_rule_key{subject_hash,resource_hash,path_hash,action}
+# 输出（实测）：
+#   Registered target cgroup id = 12516
+#   Allow rule added: /tmp/gg_allowed.txt -> path_hash=0xf3628a17, key_size=16
+#   Successfully started!
+#   RESULT_ALLOWED=0（白名单放行）
+#   RESULT_DENIED=1（非白名单 EPERM）
+# 结论：定长哈希 key 可行，Demo2 的 char[] key 匹配问题解决
+status=verified
+key_size_bytes=16
+hash=fnv1a32

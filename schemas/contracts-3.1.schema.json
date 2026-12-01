@@ -80,6 +80,261 @@
       ],
       "type": "object"
     },
+    "Bindings": {
+      "additionalProperties": false,
+      "properties": {
+        "binding_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "contract_version": {
+          "const": "B-install-1"
+        },
+        "evidence_kind": {
+          "enum": [
+            "real",
+            "fixture"
+          ]
+        },
+        "evidence_refs": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "generation": {
+          "maximum": 18446744073709551615,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "host_boot_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "mount": {
+          "additionalProperties": false,
+          "properties": {
+            "btrfs_subvol_id": {
+              "maximum": 18446744073709551615,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "device_major": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "device_minor": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "fs_type": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "live_root": {
+              "format": "linux_absolute",
+              "minLength": 1,
+              "type": "string"
+            },
+            "mount_id": {
+              "maximum": 18446744073709551615,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "live_root",
+            "mount_id",
+            "fs_type",
+            "device_major",
+            "device_minor",
+            "btrfs_subvol_id"
+          ],
+          "type": "object"
+        },
+        "registered_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        },
+        "registrar_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource_catalog_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "resources": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "files": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "device_major": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "device_minor": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "inode": {
+                          "maximum": 18446744073709551615,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "mount_id": {
+                          "maximum": 18446744073709551615,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "mount_id",
+                        "device_major",
+                        "device_minor",
+                        "inode"
+                      ],
+                      "type": "object"
+                    },
+                    "relative_path": {
+                      "format": "relative",
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "relative_path",
+                    "object"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 0,
+                "type": "array",
+                "uniqueItems": false
+              },
+              "object": {
+                "additionalProperties": false,
+                "properties": {
+                  "device_major": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "device_minor": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "inode": {
+                    "maximum": 18446744073709551615,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "mount_id": {
+                    "maximum": 18446744073709551615,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "mount_id",
+                  "device_major",
+                  "device_minor",
+                  "inode"
+                ],
+                "type": "object"
+              },
+              "resource_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "root_relative_path": {
+                "format": "relative",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "resource_id",
+              "root_relative_path",
+              "object",
+              "files"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "schema_version": {
+          "const": "3.1"
+        },
+        "subject_catalog_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "subjects": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "cgroup_id": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "instance_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "service_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "subject_id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "subject_id",
+              "service_id",
+              "instance_id",
+              "cgroup_id"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "target": {
+          "$ref": "#/$defs/TargetSpec"
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_version",
+        "evidence_kind",
+        "binding_id",
+        "generation",
+        "registered_at",
+        "registrar_id",
+        "host_boot_id",
+        "target",
+        "mount",
+        "subject_catalog_ref",
+        "resource_catalog_ref",
+        "subjects",
+        "resources",
+        "evidence_refs"
+      ],
+      "type": "object"
+    },
     "BusinessSpec": {
       "additionalProperties": false,
       "properties": {
@@ -232,6 +487,439 @@
         "default_permission",
         "approval",
         "authorizations"
+      ],
+      "type": "object"
+    },
+    "Capabilities": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "additionalProperties": false,
+          "properties": {
+            "read": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "write": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "read",
+            "write"
+          ],
+          "type": "object"
+        },
+        "backend": {
+          "const": "bpf_lsm"
+        },
+        "capability_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "checks": {
+          "additionalProperties": false,
+          "properties": {
+            "atomic_install": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "bpf_lsm": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "btf": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "cgroup_v2": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "object_resolution": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence_refs": {
+                  "items": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "minItems": 0,
+                  "type": "array",
+                  "uniqueItems": false
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "unsupported",
+                    "unverified"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "evidence_refs",
+                "detail"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "btf",
+            "bpf_lsm",
+            "cgroup_v2",
+            "object_resolution",
+            "atomic_install"
+          ],
+          "type": "object"
+        },
+        "contract_version": {
+          "const": "B-install-1"
+        },
+        "evidence_kind": {
+          "enum": [
+            "real",
+            "fixture"
+          ]
+        },
+        "host": {
+          "additionalProperties": false,
+          "properties": {
+            "architecture": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "boot_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "distribution": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "distribution_version": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kernel_release": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "lsm": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 0,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "tool_versions": {
+              "additionalProperties": false,
+              "properties": {
+                "bpftool": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "clang": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "libbpf": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "python": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "python",
+                "clang",
+                "libbpf",
+                "bpftool"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "boot_id",
+            "distribution",
+            "distribution_version",
+            "architecture",
+            "kernel_release",
+            "lsm",
+            "tool_versions"
+          ],
+          "type": "object"
+        },
+        "limitations": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "limits": {
+          "additionalProperties": false,
+          "properties": {
+            "max_path_bytes": {
+              "const": 239
+            },
+            "max_rules": {
+              "const": 4096
+            },
+            "max_scope_entries": {
+              "const": 4096
+            },
+            "policy_version_bytes": {
+              "const": 32
+            }
+          },
+          "required": [
+            "max_rules",
+            "max_scope_entries",
+            "max_path_bytes",
+            "policy_version_bytes"
+          ],
+          "type": "object"
+        },
+        "map_abi_version": {
+          "const": 1
+        },
+        "observed_at": {
+          "format": "utc",
+          "minLength": 1,
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.1"
+        },
+        "unsupported_actions": {
+          "items": {
+            "enum": [
+              "open",
+              "read",
+              "write",
+              "create",
+              "remove",
+              "rename",
+              "truncate",
+              "mmap_write",
+              "exec",
+              "connect"
+            ]
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_version",
+        "evidence_kind",
+        "capability_id",
+        "observed_at",
+        "host",
+        "backend",
+        "map_abi_version",
+        "actions",
+        "checks",
+        "limits",
+        "unsupported_actions",
+        "limitations"
       ],
       "type": "object"
     },
@@ -1999,6 +2687,219 @@
         "errno",
         "return_value",
         "evidence_refs"
+      ],
+      "type": "object"
+    },
+    "PolicyBundle": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "const": "bpf_lsm"
+        },
+        "binding_generation": {
+          "maximum": 18446744073709551615,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "binding_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "bindings_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "bundle_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "capabilities_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "capability_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "checksum": {
+          "additionalProperties": false,
+          "properties": {
+            "algorithm": {
+              "const": "sha256"
+            },
+            "canonicalization": {
+              "const": "gateguard-json-v1"
+            },
+            "value": {
+              "minLength": 1,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "algorithm",
+            "canonicalization",
+            "value"
+          ],
+          "type": "object"
+        },
+        "contract_version": {
+          "const": "B-install-1"
+        },
+        "diagnostics": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "message": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "rule_id": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "severity": {
+                "enum": [
+                  "info",
+                  "warning",
+                  "error"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "severity",
+              "message",
+              "rule_id"
+            ],
+            "type": "object"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "evidence_kind": {
+          "enum": [
+            "real",
+            "fixture"
+          ]
+        },
+        "instance_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "map_abi_version": {
+          "const": 1
+        },
+        "policy_version": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "profile_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "rules": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  0,
+                  1
+                ],
+                "type": "integer"
+              },
+              "relative_path": {
+                "format": "relative",
+                "minLength": 1,
+                "type": "string"
+              },
+              "resource_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "rule_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "subject_id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "rule_id",
+              "subject_id",
+              "resource_id",
+              "action",
+              "relative_path"
+            ],
+            "type": "object"
+          },
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": false
+        },
+        "schema_version": {
+          "const": "3.1"
+        },
+        "scope": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "resource_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "subject_id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "subject_id",
+              "resource_id"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "service_id": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_version",
+        "evidence_kind",
+        "bundle_id",
+        "profile_ref",
+        "policy_version",
+        "service_id",
+        "instance_id",
+        "capability_id",
+        "capabilities_ref",
+        "binding_id",
+        "binding_generation",
+        "bindings_ref",
+        "backend",
+        "map_abi_version",
+        "scope",
+        "rules",
+        "diagnostics",
+        "checksum"
       ],
       "type": "object"
     },

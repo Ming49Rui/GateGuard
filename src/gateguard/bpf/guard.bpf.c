@@ -23,10 +23,12 @@ char LICENSE[] SEC("license") = "GPL";
 #define EPERM 1
 #define FMODE_WRITE 0x2
 #define PATH_MAX_LEN 256
+#define ACTION_READ 0
 #define ACTION_WRITE 1
 
 // open(2) 访问模式（file_open 里 f_mode 可能未初始化，必须用 f_flags）
 #define O_ACCMODE 00000003
+#define O_RDONLY  00000000
 #define O_WRONLY  00000001
 #define O_RDWR    00000002
 
@@ -57,9 +59,20 @@ struct gg_rule_val {
     char  relative_path[240];
 };
 
+/* scope：按资源根登记，内核用前缀匹配把一次访问归到 resource_id。
+ * key 为序号（0..MAX_SCOPE-1），value 带资源根绝对路径与其 hash。 */
+#define MAX_SCOPE 8
+#define MAX_ROOT_LEN 200
+
 struct gg_scope_key {
-    __u32 subject_hash;
-    __u32 resource_hash;
+    __u32 idx;
+    __u32 reserved;
+};
+
+struct gg_scope_val {
+    __u32 resource_hash;    // fnv1a32(resource_id)
+    __u32 root_len;         // root_path 实际长度（不含 NUL）
+    char  root_path[MAX_ROOT_LEN];  // 资源根绝对路径，如 /srv/live/config
 };
 
 struct inner_meta_def {
@@ -116,7 +129,7 @@ struct {
         __uint(type, BPF_MAP_TYPE_HASH);
         __uint(max_entries, 4096);
         __type(key, __u8[8]);      /* struct gg_scope_key 的字节视图 */
-        __type(value, __u32);
+        __type(value, __u8[208]);  /* struct gg_scope_val 的字节视图（u32+u32+char[200]） */
     });
 } gen_scope SEC(".maps");
 
@@ -147,12 +160,16 @@ struct gg_inode_key {
     __u32 reserved;
 };
 
+/* inode 白名单：value 为动作位图（bit0=read 允许，bit1=write 允许） */
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
     __uint(max_entries, 4096);
     __type(key, struct gg_inode_key);
     __type(value, __u32);
 } gg_inode SEC(".maps");
+
+#define PERM_BIT_READ  0x1
+#define PERM_BIT_WRITE 0x2
 
 
 
@@ -165,6 +182,40 @@ static inline __u32 fnv1a32(const char *s, int len)
         h *= 16777619u;
     }
     return h;
+}
+
+/* 判断 path 是否落在某个资源根下；命中返回 1 并给出 resource_hash。
+ * 要求前缀完全一致，且下一个字符是 '/' 或结束（避免 config 匹配 configX）。 */
+static __always_inline int resolve_resource(void *scope_map, const char *path, __u32 *out_rh)
+{
+#pragma unroll
+    for (__u32 i = 0; i < MAX_SCOPE; i++) {
+        struct gg_scope_key k = { .idx = i, .reserved = 0 };
+        struct gg_scope_val *sv = bpf_map_lookup_elem(scope_map, &k);
+        if (!sv)
+            continue;
+        __u32 rl = sv->root_len;
+        if (rl == 0 || rl >= MAX_ROOT_LEN)
+            continue;
+        int match = 1;
+#pragma unroll
+        for (__u32 j = 0; j < MAX_ROOT_LEN; j++) {
+            if (j >= rl)
+                break;
+            if (path[j] != sv->root_path[j]) {
+                match = 0;
+                break;
+            }
+        }
+        if (match) {
+            char boundary = path[rl];
+            if (boundary == '/' || boundary == '\0') {
+                *out_rh = sv->resource_hash;
+                return 1;
+            }
+        }
+    }
+    return 0;
 }
 
 SEC("lsm/file_open")
@@ -190,10 +241,16 @@ int BPF_PROG(file_open, struct file *file)
     if (!reg_cgid || *reg_cgid != cur_cgid)
         return 0;
 
-    // 2. 只处理写打开
+    // 2. 判定访问动作
     //    file_open 钩子里 f_mode 可能尚未初始化，必须用 f_flags & O_ACCMODE
+    //    O_RDWR 同时需要读与写，此处按 write 记录；读由 file_permission(MAY_READ) 覆盖
     __u32 acc = file->f_flags & O_ACCMODE;
-    if (acc != O_WRONLY && acc != O_RDWR)
+    __u32 action;
+    if (acc == O_WRONLY || acc == O_RDWR)
+        action = ACTION_WRITE;
+    else if (acc == O_RDONLY)
+        action = ACTION_READ;
+    else
         return 0;
 
     // 3. 真实路径
@@ -202,28 +259,59 @@ int BPF_PROG(file_open, struct file *file)
         return 0;
     __u32 ph = fnv1a32(path, sizeof(path));
 
-    // 4. scope 检查
+    // 4. scope 检查：按资源根前缀判定归属；scope 外放行，scope 内默认 deny
     void *scope_map = bpf_map_lookup_elem(&gen_scope, &slot);
     if (!scope_map)
         return 0;
-    struct gg_scope_key skey = { .subject_hash = 0, .resource_hash = 0 };
-    __u32 *in_scope = bpf_map_lookup_elem(scope_map, &skey);
-    if (!in_scope)
-        return 0;
+    __u32 rh = 0;
+    if (!resolve_resource(scope_map, path, &rh))
+        return 0;   // 不属于任何受保护资源根 -> 放行
 
     // 5. rules 检查
     void *rules_map = bpf_map_lookup_elem(&gen_rules, &slot);
     if (!rules_map)
         return -EPERM;
     struct gg_rule_key rkey = {
-        .subject_hash = 0, .resource_hash = 0,
-        .path_hash = ph, .action = ACTION_WRITE,
+        .subject_hash = 0, .resource_hash = rh,
+        .path_hash = ph, .action = action,
     };
     struct gg_rule_val *rule = bpf_map_lookup_elem(rules_map, &rkey);
     if (rule && rule->allow == 1) {
-        return 0;
+        /* 完整路径复核：value 存绝对路径（安装时校验 <=239 字节）。
+         * 长度必须一致，且从头逐字节完全相同；否则视为 hash 碰撞，拒绝。
+         * 说明：改为从头比较是为了避免 verifier 拒绝变量偏移的栈索引。 */
+        __u32 plen = 0;
+#pragma unroll
+        for (__u32 q = 0; q < PATH_MAX_LEN; q++) {
+            if (path[q] == 0)
+                break;
+            plen++;
+        }
+        __u32 rlen = rule->path_len;
+        int same = (plen == rlen && rlen > 0) ? 1 : 0;
+        if (same) {
+#pragma unroll
+            for (__u32 m = 0; m < 240; m++) {
+                if (m >= rlen)
+                    break;
+                if (path[m] != rule->relative_path[m]) {
+                    same = 0;
+                    break;
+                }
+            }
+        }
+        if (same) {
+            bpf_printk("GateGuard: allow %s on %s\n",
+                       action == ACTION_READ ? "read" : "write", path);
+            return 0;
+        }
+        bpf_printk("GateGuard: deny %s (hash hit but path mismatch) on %s\n",
+                   action == ACTION_READ ? "read" : "write", path);
+        return -EPERM;
     }
 
+    bpf_printk("GateGuard: deny %s (no rule) on %s (rh=0x%x action=%u)\n",
+               action == ACTION_READ ? "read" : "write", path, rh, action);
     return -EPERM;
 }
 
@@ -239,6 +327,7 @@ int BPF_PROG(file_open, struct file *file)
 // mask 取值（include/linux/fs.h）：
 //   MAY_READ=0x4, MAY_WRITE=0x2, MAY_EXEC=0x1, MAY_APPEND=0x10
 // ============================================================
+#define MAY_READ  0x4
 #define MAY_WRITE 0x2
 #define MAY_APPEND 0x10
 
@@ -247,8 +336,13 @@ int BPF_PROG(file_permission, struct file *file, int mask)
 {
     __u32 zero = 0;
 
-    // 只关心写意图
-    if (!(mask & (MAY_WRITE | MAY_APPEND)))
+    // 判定动作：写优先（O_RDWR 场景），否则读
+    __u32 action;
+    if (mask & (MAY_WRITE | MAY_APPEND))
+        action = ACTION_WRITE;
+    else if (mask & MAY_READ)
+        action = ACTION_READ;
+    else
         return 0;
 
     // 活跃代槽位
@@ -268,13 +362,13 @@ int BPF_PROG(file_permission, struct file *file, int mask)
     if (!reg_cgid || *reg_cgid != cur_cgid)
         return 0;
 
-    // scope
+    // scope：file_permission 里 bpf_d_path 不可用，无法按路径前缀归属；
+    //        对象归属由 gg_inode（安装时按资源根解析并登记）保证，此处只要求 scope 非空。
     void *scope_map = bpf_map_lookup_elem(&gen_scope, &slot);
     if (!scope_map)
         return 0;
-    struct gg_scope_key skey = { .subject_hash = 0, .resource_hash = 0 };
-    __u32 *in_scope = bpf_map_lookup_elem(scope_map, &skey);
-    if (!in_scope)
+    struct gg_scope_key sk0 = { .idx = 0, .reserved = 0 };
+    if (!bpf_map_lookup_elem(scope_map, &sk0))
         return 0;
 
     // 用 inode + dev 标识文件对象（bpf_d_path 在 file_permission 不可用）
@@ -287,12 +381,16 @@ int BPF_PROG(file_permission, struct file *file, int mask)
         .reserved = 0,
     };
 
-    // 在 inode 白名单中？在 → 允许
-    if (bpf_map_lookup_elem(&gg_inode, &ikey))
+    // inode 白名单按动作位图判定
+    // 未登记 = 不属于任何受保护资源 -> 系统文件，放行
+    __u32 *perm = bpf_map_lookup_elem(&gg_inode, &ikey);
+    if (!perm)
+        return 0;
+    __u32 want = (action == ACTION_WRITE) ? PERM_BIT_WRITE : PERM_BIT_READ;
+    if (*perm & want)
         return 0;
 
-    // scope 内但不在 inode 白名单 → deny
-    bpf_printk("GateGuard: deny perm-write on ino=%llu dev=%u (gen=%u)\n",
-               ikey.ino, ikey.dev, slot);
+    bpf_printk("GateGuard: deny perm-%s on ino=%llu dev=%u (gen=%u)\n",
+               action == ACTION_WRITE ? "write" : "read", ikey.ino, ikey.dev, slot);
     return -EPERM;
 }

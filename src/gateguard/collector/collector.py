@@ -49,6 +49,7 @@ class CollectorStats:
     lost_count: int = 0
     uncorrelated_count: int = 0
     files: list = field(default_factory=list)
+    last_intent: str | None = None    # 最近一次 open 的意图（内部，不对外）
 
 
 class CollectorError(RuntimeError):
@@ -87,10 +88,11 @@ class Collector:
         else:
             result = "success"
             errno = 0
+        # R6：公开 Event 严格保持 schema 3.1，不新增顶层字段。
+        # 打开意图只作为内部记录（internal_intent），由桥接层决定是否另行协商扩展。
         intent = classify_open_intent(int(raw["flags"]))
         ev = {
             "schema_version": "3.1",
-            "access_intent": intent,   # read / write / readwrite（按 open flags 判定）
             "event_id": None,          # 由上层分配（A 不伪造 operation_id）
             "run_id": self._run,
             "service_id": self._target.get("service_id"),
@@ -118,6 +120,8 @@ class Collector:
             "policy_version": None,
             "evidence_kind": "real",
         }
+        # 内部意图仅用于本进程解释，不进入公开 Event
+        self._stats.last_intent = intent
         self._emit(ev)
 
     def stop(self) -> CollectorStats:

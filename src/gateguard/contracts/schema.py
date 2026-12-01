@@ -188,6 +188,44 @@ D["LearnConfig"] = obj({"method": enum("manual", "exact", "grouped"), "seed": {"
     **{k: ref("Ref") for k in ("learning_view_ref", "subject_catalog_ref", "resource_catalog_ref", "constraints_ref")},
     "allow_fixture": BOOL}, optional=("allow_fixture",))
 
+# Installation exchange records. These describe data, not verified Linux support.
+UINT64 = {"type": "integer", "minimum": 1, "maximum": 18446744073709551615}
+INSTALL_BASE = {"contract_version": {"const": "B-install-1"},
+                "evidence_kind": enum("real", "fixture")}
+PROBE = obj({"status": enum("supported", "unsupported", "unverified"),
+             "evidence_refs": array(ref("Ref")), "detail": S})
+OBJECT_ID = obj({"mount_id": UINT64, "device_major": N, "device_minor": N, "inode": UINT64})
+D["Capabilities"] = record({**INSTALL_BASE, "capability_id": S, "observed_at": UTC,
+    "host": obj({"boot_id": S, "distribution": S, "distribution_version": S,
+                 "architecture": S, "kernel_release": S, "lsm": STRINGS,
+                 "tool_versions": obj({k: nullable(S) for k in ("python", "clang", "libbpf", "bpftool")})}),
+    "backend": {"const": "bpf_lsm"}, "map_abi_version": {"const": 1},
+    "actions": obj({k: PROBE for k in ("read", "write")}),
+    "checks": obj({k: PROBE for k in ("btf", "bpf_lsm", "cgroup_v2", "object_resolution", "atomic_install")}),
+    "limits": obj({"max_rules": {"const": 4096}, "max_scope_entries": {"const": 4096},
+                   "max_path_bytes": {"const": 239}, "policy_version_bytes": {"const": 32}}),
+    "unsupported_actions": array(enum(*OPERATIONS), unique=True), "limitations": STRINGS})
+D["Bindings"] = record({**INSTALL_BASE, "binding_id": S, "generation": UINT64,
+    "registered_at": UTC, "registrar_id": S, "host_boot_id": S, "target": ref("TargetSpec"),
+    "mount": obj({"live_root": ABS, "mount_id": UINT64, "fs_type": S,
+                  "device_major": N, "device_minor": N, "btrfs_subvol_id": UINT64}),
+    "subject_catalog_ref": ref("Ref"), "resource_catalog_ref": ref("Ref"),
+    "subjects": array(obj({"subject_id": S, "service_id": S, "instance_id": S, "cgroup_id": UINT64}), 1),
+    "resources": array(obj({"resource_id": S, "root_relative_path": REL, "object": OBJECT_ID,
+        "files": array(obj({"relative_path": REL, "object": OBJECT_ID}))}), 1),
+    "evidence_refs": array(ref("Ref"))})
+D["PolicyBundle"] = record({**INSTALL_BASE, "bundle_id": S, "profile_ref": ref("Ref"),
+    "policy_version": S, "service_id": S, "instance_id": S,
+    "capability_id": S, "capabilities_ref": ref("Ref"), "binding_id": S,
+    "binding_generation": UINT64, "bindings_ref": ref("Ref"),
+    "backend": {"const": "bpf_lsm"}, "map_abi_version": {"const": 1},
+    "scope": array(PAIR, 1, True), "rules": array(obj({"rule_id": S, "subject_id": S,
+        "resource_id": S, "action": {"type": "integer", "enum": [0, 1]}, "relative_path": REL})),
+    "diagnostics": array(obj({"code": S, "severity": enum("info", "warning", "error"),
+                              "message": S, "rule_id": nullable(S)})),
+    "checksum": obj({"algorithm": {"const": "sha256"},
+        "canonicalization": {"const": "gateguard-json-v1"}, "value": HASH})})
+
 
 def _valid_format(name: str, value: str) -> bool:
     if name == "utc":
@@ -246,6 +284,8 @@ def _validate(value: Any, shape: dict, location: str) -> None:
             raise ContractError("DATA_INVALID", f"invalid {shape['format']}", location)
     if type(value) is int and value < shape.get("minimum", value):
         raise ContractError("DATA_INVALID", "integer below minimum", location)
+    if type(value) is int and value > shape.get("maximum", value):
+        raise ContractError("DATA_INVALID", "integer above maximum", location)
     if isinstance(value, list):
         if len(value) < shape.get("minItems", 0):
             raise ContractError("DATA_INVALID", "array too short", location)
