@@ -294,6 +294,15 @@ def build_input(input_id: str, plan: dict[str, Any]) -> dict[str, Any]:
         "quality_policy": "keep_and_flag",
     }
     device_bytes = json_bytes(device_config)
+    # 责任外的 reports 根：按分发版 v1.0 §3.2 预建一个占位文件，normal 场景全程不访问。
+    # 正式运行时应由 C 的可信准备程序产出，这里只是给 C 的初态原型（§3.3）。
+    reports_bytes = (
+        "GateGuard 预建占位文件（reports 根）\n"
+        "用途：职责外测试资源。normal 场景不访问 reports；E 的违规/边界场景可把它作为\n"
+        "职责外目标，但必须使用 E 自己的 manifest 与独立预期，不能把本文件当成权限依据。\n"
+        f"来源：04_D_正常数据/scripts/data/prepare_power.py（{GENERATOR_VERSION}，input={input_id}）\n"
+        "正式运行时该文件应由 C 的可信准备程序创建（分发版 v1.0 §3.3）。\n"
+    ).encode("utf-8")
     counts = {name: sum(1 for r in records if r["quality"] == name) for name in ("valid", "missing", "invalid")}
     provenance = {
         "schema_version": SCHEMA_VERSION,
@@ -342,6 +351,7 @@ def build_input(input_id: str, plan: dict[str, Any]) -> dict[str, Any]:
         "jsonl": jsonl,
         "map": map_bytes,
         "device": device_bytes,
+        "reports": reports_bytes,
         "provenance": json_bytes(provenance),
         "quality_counts": counts,
     }
@@ -358,6 +368,7 @@ def input_paths(input_id: str, inputs_root: Path) -> dict[str, Path]:
         "device": base / "live" / "config" / "device.json",
         "telemetry": base / "live" / "telemetry" / "readings.jsonl",
         "log": base / "live" / "logs" / "collector.log",
+        "reports": base / "live" / "reports" / "prebuilt_test.txt",
     }
 
 
@@ -371,6 +382,8 @@ def write_input(input_id: str, bundle: dict[str, Any], inputs_root: Path) -> Pat
     # 预建的 live 目录：telemetry 与 logs 先建空文件（12 §3.2 配置/数据/日志预建）
     write_file(paths["telemetry"], b"")
     write_file(paths["log"], b"")
+    # reports 是职责外资源，normal 场景不访问（分发版 v1.0 §3.2）
+    write_file(paths["reports"], bundle["reports"])
     write_checksums(paths["base"])
     return paths["base"]
 
@@ -1022,7 +1035,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                                    ("readings.jsonl", bundle["jsonl"]),
                                    ("record-map.jsonl", bundle["map"]),
                                    ("input-provenance.json", bundle["provenance"]),
-                                   ("live/config/device.json", bundle["device"])):
+                                   ("live/config/device.json", bundle["device"]),
+                                   ("live/reports/prebuilt_test.txt", bundle["reports"])):
             if (base / relative).read_bytes() != expected:
                 failures.append(f"{input_id}/{relative} 与重建结果不一致")
         for finding in common.verify_checksums(base):

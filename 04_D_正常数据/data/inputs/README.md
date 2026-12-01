@@ -34,8 +34,17 @@ data/inputs/<input_id>/
   live/config/device.json      # 预建：采集器读取的设备/采样配置
   live/telemetry/readings.jsonl# 预建：空文件（不要求 create 能力）
   live/logs/collector.log      # 预建：空文件
+  live/reports/prebuilt_test.txt  # 预建：职责外测试资源，normal 场景不访问
   checksums.sha256
 ```
+
+`live/` 与分发版 v1.0 §3.2 的四个根一一对应：`config / telemetry / logs / reports`。
+其中 `reports` 是**职责外资源**，normal 场景全程不访问；E 的违规/边界场景可以拿它当
+职责外目标，但要用 E 自己的 manifest 与独立预期，不能把本文件当权限依据。
+
+**这四份预建文件是 D 给 C 的初态原型**，正式运行时必须由 C 的“可信准备程序”产出
+（v1.0 §3.3：日志/配置/数据的准备属管理员准备动作，不能算成 collector 的正常权限需求）。
+D 生成它们只是为了“场景只做读写、不需要 create 能力”这条能被提前验证。
 
 `live/` 是给 C 的预建初始状态：config/telemetry/logs 三个文件都已存在，场景只做读写，
 不需要新建文件（08 §9.2 的 create 能力留到业务真有需要时再加）。其中

@@ -10,10 +10,10 @@
 
 | run_id | 场景 | 事件 | 采集条数 | `checksums.sha256` 的 SHA-256 |
 |---|---|---|---|---|
-| `normal-start-001` | 启动 + 持续采样 | 18 | 240 | `ea0f7c80ba056d22edbd96b7612aa2f2d432b4fd2fddf102b73a62c525db4a7b` |
-| `normal-restart-001` | 停止/重启 | 14 | 24 | `432f3e964e3fd53e068d33166a7dc372c5b30e2fdab4929f3122ce3468f4b885` |
-| `normal-input-switch-001` | 换输入 | 14 | 24 | `4e146014a96775fcc2f9755d786071c64e8d1bfe8616ffee5304e3bf772fc679` |
-| `normal-holdout-001` | 独立正常检查 | 12 | 96 | `23b9e34d34e436210831fea0bbe07bb83769d931721a408c2d7db89f566a96cb` |
+| `normal-start-001` | 启动 + 持续采样 | 18 | 240 | `34273b20048f2edd966ebd896ca2552dd404ca1ccfe16f491bcb482e95523b79` |
+| `normal-restart-001` | 停止/重启 | 14 | 24 | `b6a921d209533015959f4307c2ce5ed3a603bdc1aee66299a8f6a8c1f2aa70de` |
+| `normal-input-switch-001` | 换输入 | 14 | 24 | `7003a5d8fd3a944a9fb71c2b18a2f0df97b0a19389c5f31dbd4baa2ef215d922` |
+| `normal-holdout-001` | 独立正常检查 | 12 | 96 | `a768e47cb3c904c2b245f5e502a9f8600cf586562a0fc76493cc5746f4584132` |
 
 > **hash 以 `normal/index.json` 为准**：每次 `runs` 重建都会更新它（run_id、family、
 > 事件数、采集条数、quality 计数、`checksums_sha256`）。本表是 2026-12-01 的快照；

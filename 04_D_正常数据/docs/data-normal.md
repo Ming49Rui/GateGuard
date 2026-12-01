@@ -101,10 +101,10 @@ D 负责 04_D 提示词列出的内容：业务输入、正常场景 manifest、
 
 | run_id | 事件 | outcomes | 采集文件 | `checksums.sha256` 的 SHA-256 |
 |---|---|---|---|---|
-| `normal-start-001` | 18 | 9 | 240 条 | `ea0f7c80ba056d22edbd96b7612aa2f2d432b4fd2fddf102b73a62c525db4a7b` |
-| `normal-restart-001` | 14 | 7 | 24 条 | `432f3e964e3fd53e068d33166a7dc372c5b30e2fdab4929f3122ce3468f4b885` |
-| `normal-input-switch-001` | 14 | 7 | 24 条 | `4e146014a96775fcc2f9755d786071c64e8d1bfe8616ffee5304e3bf772fc679` |
-| `normal-holdout-001` | 12 | 6 | 96 条 | `23b9e34d34e436210831fea0bbe07bb83769d931721a408c2d7db89f566a96cb` |
+| `normal-start-001` | 18 | 9 | 240 条 | `34273b20048f2edd966ebd896ca2552dd404ca1ccfe16f491bcb482e95523b79` |
+| `normal-restart-001` | 14 | 7 | 24 条 | `b6a921d209533015959f4307c2ce5ed3a603bdc1aee66299a8f6a8c1f2aa70de` |
+| `normal-input-switch-001` | 14 | 7 | 24 条 | `7003a5d8fd3a944a9fb71c2b18a2f0df97b0a19389c5f31dbd4baa2ef215d922` |
+| `normal-holdout-001` | 12 | 6 | 96 条 | `a768e47cb3c904c2b245f5e502a9f8600cf586562a0fc76493cc5746f4584132` |
 
 > 上表的 hash 是 2026-12-01 的快照；**重建后以 `data/raw/normal/index.json` 为准**
 > （`runs` 步骤每次自动写，含 run_id / family / 事件数 / 采集条数 / quality 计数 /
@@ -189,7 +189,34 @@ python scripts/data/validate.py --run 04_D_正常数据/data/raw/normal/normal-s
 - **给 E**：`pwr-n2-holdout-001` 的缺测/非法行可作“允许写入但内容不合业务约束”的素材；
   越权与恢复仍需 E 自己的 manifest 与独立证据，不能引用 D 的 normal 包当反例。
 
-## 8 已知限制
+## 8 对齐《接口与协作规范（分发版 v1.0）》
+
+组长 2026-12-01 发布的分发版 v1.0 没有改 schema，也没有新增字段；下面逐条对照 D 的
+落实位置。没有写的条款（如 §7 划分、§9 A/B/C 联调、§10 恢复）不属 D。
+
+| v1.0 条款 | 要求 | D 的落实 | 状态 |
+|---|---|---|---|
+| §2 职责表 | 正常场景：D 交 manifest、来源、预期业务结果、原始 run | `data/manifests/normal/*.json`、`input-provenance.json`、`expected_outcomes`、`data/raw/normal/*` | 满足 |
+| §3.2 布局 | 四根 config/telemetry/logs/reports；reports 预建 `prebuilt_test.txt` | 三个输入包的 `live/` 均有四根，reports 是带说明的占位文件 | 满足 |
+| §3.3 准备归属 | 预建文件由可信准备程序产生，不算 collector 权限 | `live/` 明确标注为 D 给 C 的原型，正式由 C 的 prep 产出 | 说明到位 |
+| §4.2 路径 | `root_relative_path` 写分区名；`relative_path` 相对资源根 | `device.json` / `readings.jsonl` / `collector.log`，无 `.`、无前缀 | 满足 |
+| §4.4 引用 | 五项 spec_refs 固定、完整 `{id,version,path,sha256}` | 五项齐全并与 B 的规格同字节 | 满足 |
+| §5.1 电力输入 | 8 字段、UTC Z、V/A/kW、缺测 null、禁 NaN、quality 三态 | 全部满足；`active_power_kw` 独立采样 | 满足 |
+| §5.3 格式 | UTF-8 无 BOM、LF、不重排；seed 为整数 | `.gitattributes` 固定 LF；seed 是整数 | 满足 |
+| §6.1 normal 首批 | 启动、读配置、持续写入、停止/重启、输入量变化 | 四个场景覆盖（启动采样 / 重启 / 换输入 / 独立检查） | 满足 |
+| §6.3 run 包 | 含 `basis/`、`inputs/`；无 Guard 时 decisions 为空并在 metadata 说明 | 都有；原因写进 `metadata.notes` | 满足 |
+| §7.1 | `Dataset.validate` 只收 dataset，不收裸 run | 交接里明确：D 的 run 包只经 F 的 `validate_run`，数据集由 F 汇总 | 说明到位 |
+| §12 J3 | D 给场景、A 采集、C 运行 | `docs/handoffs/D.md` §6 的分工与所需输入 | 说明到位 |
+
+两点需要评审注意：
+
+1. **目录位置**：v1.0 §6.3 写 `data/raw/<label>/<run_id>/`，按组长要求 D 只能改
+   `04_D_正常数据/`，所以实际是 `04_D_正常数据/data/raw/normal/<run_id>/`（层级相同，
+   只多一层前缀）。组长已确认"先放 D 文件夹"，搬移命令见本文 §0。
+2. **预建文件的最终归属**：C 的"可信准备程序"就绪后应替换 `live/` 下的四份文件；
+   D 的这份只是让"不需要 create 能力"可以提前验证，不能当成 C 的实现已完成。
+
+## 9 已知限制
 
 1. 没有 Ubuntu 实验环境前，`events.jsonl` 只是契约形状的样例，不能用于任何阻断率、
    覆盖性或性能结论。

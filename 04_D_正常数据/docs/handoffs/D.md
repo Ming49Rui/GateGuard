@@ -65,10 +65,10 @@ B/F 的既有测试在默认沙箱下会因为 `tempfile` 目录被拒写而报�
 
 | run_id | `checksums.sha256` 的 SHA-256（F 的 run_ref 用这个） |
 |---|---|
-| `normal-start-001` | `ea0f7c80ba056d22edbd96b7612aa2f2d432b4fd2fddf102b73a62c525db4a7b` |
-| `normal-restart-001` | `432f3e964e3fd53e068d33166a7dc372c5b30e2fdab4929f3122ce3468f4b885` |
-| `normal-input-switch-001` | `4e146014a96775fcc2f9755d786071c64e8d1bfe8616ffee5304e3bf772fc679` |
-| `normal-holdout-001` | `23b9e34d34e436210831fea0bbe07bb83769d931721a408c2d7db89f566a96cb` |
+| `normal-start-001` | `34273b20048f2edd966ebd896ca2552dd404ca1ccfe16f491bcb482e95523b79` |
+| `normal-restart-001` | `b6a921d209533015959f4307c2ce5ed3a603bdc1aee66299a8f6a8c1f2aa70de` |
+| `normal-input-switch-001` | `7003a5d8fd3a944a9fb71c2b18a2f0df97b0a19389c5f31dbd4baa2ef215d922` |
+| `normal-holdout-001` | `a768e47cb3c904c2b245f5e502a9f8600cf586562a0fc76493cc5746f4584132` |
 
 规格载荷 hash（与 B 的 `make_demo.py` 输出一致；`business_spec` 的 `962d4c54…`
 与 `learning_constraints.derived_from.sha256` 相符）：
@@ -138,7 +138,23 @@ B/F 的既有测试在默认沙箱下会因为 `tempfile` 目录被拒写而报�
   `workload`、manifest 的 `expected_outcomes` 与本文，不能只改代码。另需确认将来是否
   把 `04_D_正常数据/` 下的目录搬回 08 §4 的仓库位置。
 
-## 7 已知限制
+## 7 对齐《接口与协作规范（分发版 v1.0）》
+
+2026-12-01 组长发布 v1.0。**没有 schema 变化、没有新增字段**，D 的既有产物继续有效；
+本轮只补了两处：
+
+| v1.0 条款 | 原来 | 本轮处理 |
+|---|---|---|
+| §3.2 四根布局 | `live/` 只有 config/telemetry/logs | 三个输入包各补 `live/reports/prebuilt_test.txt`（职责外占位，normal 不访问） |
+| §3.3 准备归属 | 未说明最终由谁产出预建文件 | 在 `data/inputs/README.md` 与 `docs/data-normal.md` 注明：`live/` 是 D 给 C 的原型，正式由 C 的可信准备程序产出 |
+
+逐条对照表（§2/§3.2/§3.3/§4.2/§4.4/§5.1/§5.3/§6.1/§6.3/§7.1/§12-J3）在
+[../data-normal.md §8](../data-normal.md) 里，结论是全部满足或已说明。
+
+仍按组长要求：包放在 `04_D_正常数据/data/raw/normal/<run_id>/`（v1.0 §6.3 写的是
+`data/raw/<label>/<run_id>/`，层级相同、多一层前缀；组长已确认先放 D 文件夹）。
+
+## 8 已知限制
 
 - 没有 Ubuntu 环境前，所有 run 都只是契约形状样例，不能用于阻断率/覆盖性/性能结论。
 - 输入是合成数据，`device_id` 只是命名；不映射真实设备，不产生任何主机权限。
