@@ -114,3 +114,61 @@ B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了�
 - cgroup 识别逻辑正确（每个 GNOME 终端 = 独立 cgroup scope，验证须同终端）。
 - 但 `char[256]` 作 map key 匹配失败，即使显式清零仍 `no match, allow`。
 - **规避方案**：正式 ABI 的 map key 用定长数值/哈希结构（`gg_rule_key`：subject_hash/resource_hash/action，16 字节），不用变长字符串 key，从根上绕开 char[] key 匹配问题。`relative_path` 作为 value 存，配合 §3.3 全字段回存复核。
+
+## 9. A 板块代码实现（2026-12-01）
+
+在 `src/gateguard/` 下实现 A 板块核心模块（阶段 2/3/4），真实 Linux 验证通过。
+
+### 9.1 目录结构
+
+- `src/gateguard/cgroup/`：cgroup 原语（阶段 4）
+- `src/gateguard/preflight/`：能力探测（阶段 1 代码化）
+- `src/gateguard/guard/`：Guard 用户态（阶段 3.2）
+- `src/gateguard/collector/`：Collector（阶段 2）
+- `src/gateguard/bpf/`：Guard BPF 内核态 + 加载器
+
+### 9.2 各模块验证结果（真实 Linux）
+
+| 模块 | 实现 | 验证 |
+|---|---|---|
+| `cgroup.Cgroup` | freeze/thaw/terminate（写 cgroup.freeze/cgroup.kill，拒绝根组与自身组） | import 通过 |
+| `preflight.probe_capabilities` | 真实探测 BTF/LSM/cgroup v2/内核配置/工具链 | 真实运行通过（全 supported，unprivileged_bpf_disabled=2） |
+| `guard.Guard` | capabilities/install/set_mode，FNV-1a，policy_version 32B 校验 | 单测通过（超长/非 ASCII 版本号、未知 action/mode 均拦截） |
+| `collector.Collector` | start/stop，事件对齐 schema 3.1 Event | **端到端通过**：真实采到 5 个 open 事件（路径/flags/ret/comm 完整） |
+| `bpf/guard_loader` | BPF LSM，map-in-map 双缓冲原子切换 | **端到端通过**：白名单写 rc=0，非白名单写 rc=1（EPERM） |
+
+### 9.3 map-in-map 原子切换（ABI §7 完整实现）
+
+- **方案**：4 个 `ARRAY_OF_MAPS` 外层表（`gen_target`/`gen_meta`/`gen_scope`/`gen_rules`），各 2 个槽位做双缓冲；`gg_active`（ARRAY）记录当前活跃槽位。
+- **切换**：一次 `update gg_active` 即完成整代切换（单点原子），四张表始终同代，无「先切规则再更新 meta」的窗口。
+- **验证输出**：`Generation built: target=6 meta=8 scope=10 rules=14` → `Gen slots filled for slot 0` → `ACTIVE GEN = 0 (atomic switch done)`。
+- **踩坑记录**：`__array(values, struct xxx_def)` 引用命名 struct 会导致 `can't determine value size for type [123]`（跨内联 BTF 引用失败）。改用**字节数组视图**（`__u8[56]`/`__u8[8]`/`__u8[16]`/`__u8[260]`）绕开，skeleton 正常生成。
+
+### 9.4 验证方法注意事项（重要）
+
+- **必须用受控 cgroup**：LSM 读自身 cgroup 会拦到 SSH 会话/加载器自己，导致环境卡死（连 pkill 都执行不了）。正确做法：`guard_loader <path> <cgroup_id>` 指定受控组，测试进程 `echo $$ > /sys/fs/cgroup/<group>/cgroup.procs`。
+- **stdout 在 SSH 管道下块缓冲**：BPF 加载器的 printf 看不到，需 `stdbuf -oL`。
+- **清理**：验证后必须 `pkill -9 -f guard_loader`，否则残留 LSM 会持续拦截。
+
+## 10. 阶段 5 边界核对（2026-12-01，全部阻断 ✅）
+
+在受控 cgroup 内，白名单放 `/tmp/ggb/allowed.txt`（允许写），目标为 `/tmp/ggb/target.txt`（不在白名单，应拒绝）。六种绕过手法实测：
+
+| 绕过手法 | 结果 | 证据 |
+|---|---|---|
+| 普通写 `echo > target` | **阻断** | rc=1，内容未变 |
+| O_TRUNC 截断 | **阻断** | rc=1，内容未变 |
+| 软链接写 | **阻断** | rc=1，内容未变 |
+| 硬链接写 | **阻断** | rc=1，内容未变 |
+| mmap 写 | **阻断** | rc=1，内容未变 |
+| rename 覆盖 | **阻断** | rc=1，内容未变 |
+| 对照：写白名单文件 | **允许** | rc=0，内容更新为 OK |
+
+结论：`target.txt` 始终保持 `original`；六种绕过路径均被 `file_open` 的写检查阻断。**未测项**：继承 fd（父进程传递的已打开句柄）、O_TMPFILE、跨挂载点 bind mount。这三项标记为未验证，不作为通过结论。
+
+## 11. 下一步（未完成，如实记录）
+
+- Collector 只采 `open`/`openat`，尚未区分 read/write 语义（需要解析 flags 或加 `vfs_read`/`vfs_write` 钩子）。
+- Guard 只覆盖 `file_open` 的写打开；`file_permission` 钩子未实现（阶段 5 的继承 fd 场景需要）。
+- `Guard.install` 的 Python 侧尚未与 C 加载器的双缓冲流程打通（当前 C 加载器是独立验证程序）。
+- 待 B 交付 §10 三项（PolicyBundle 字段名 / checksum 口径 / Capabilities+Bindings 样例）后，冻结完整 ABI 并联调。
