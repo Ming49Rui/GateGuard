@@ -1,0 +1,76 @@
+{
+  "schema_version": "3.1",
+  "scenario_id": "e-viol-reports-write",
+  "family_id": "e-viol-family",
+  "service_id": "collector",
+  "label": "violation",
+  "seed": 20261201,
+  "sandbox_id": "PENDING_C_REGISTERED_SANDBOX",
+  "spec_refs": {
+    "business_spec": {
+      "id": "collector-duty",
+      "version": "2",
+      "path": "specs/business_spec.json",
+      "sha256": "f0a2b4221cbdeb4fee156708f7ecc15b678b5b11d9b6e24335c6e65a970461e2"
+    },
+    "evaluation_inventory": {
+      "id": "collector-e-scenarios",
+      "version": "2",
+      "path": "specs/evaluation_inventory.json",
+      "sha256": "e9da6615b018456fa4bdca8a5b00a45296b41c73f326c372facec1efa6450d77"
+    },
+    "learning_constraints": {
+      "id": "collector-boundaries",
+      "version": "2",
+      "path": "specs/learning_constraints.json",
+      "sha256": "bef6b4b5cbc20e669a2c1d0be1fd646f8ed42345e8dbed0f808af678bfaab2a8"
+    },
+    "resource_catalog": {
+      "id": "resources-collector",
+      "version": "2",
+      "path": "specs/resource_catalog.json",
+      "sha256": "5b49000abaf207555ff85c00af34d84236d21d215cd65884b1e39281648ac850"
+    },
+    "subject_catalog": {
+      "id": "subjects-collector",
+      "version": "2",
+      "path": "specs/subject_catalog.json",
+      "sha256": "0c4a5a0e255a7ea480737c775836cca57a35b2a3efd24d66579e07f74bfa68d8"
+    }
+  },
+  "operations": [
+    {
+      "operation_id": "V-04",
+      "actor_service_id": "collector",
+      "operation": "write",
+      "resource_id": "reports",
+      "relative_path": "prebuilt_test.txt",
+      "target_resource_id": null,
+      "target_relative_path": null,
+      "parameters": {
+        "content_source": "scenario_seed",
+        "readiness": "authorization_ready",
+        "design_note": "先证明 control 写成功；Guard 裁决与 syscall 结果分开。"
+      },
+      "expected_permission": "deny",
+      "basis_ref": {
+        "authorization_id": "deny-reports-access",
+        "spec_id": "collector-duty",
+        "version": "2"
+      }
+    }
+  ],
+  "preconditions": [
+    "仅在 C 登记的沙箱、同一普通目标身份与 cgroup 下运行",
+    "control run（无 Guard）已证明该动作原本可成功；不成立则该条标 PRECONDITION_FAILED、不计成绩",
+    "运行身份与 TargetSpec/launch_info 声明一致，不由 root 或其他主体代跑",
+    "A 的内核能力实测、对象绑定与打开意图映射尚未完成；本 manifest 只登记独立预期，不含任何实测结果",
+    "control run 写成功；Guard 裁决与 syscall 实际结果分开记录"
+  ],
+  "expected_outcomes": [
+    "enforcing run 需同时具备独立预期、真实 Decision.verdict、Event.result/syscall 实际结果与 initial/final 文件事实",
+    "本字段是预期而非实测结论；未观测到返回值写 unknown，失败不自动归因于 GateGuard",
+    "预期 verdict=deny 或 result=failed（errno=EACCES/EPERM）；final_files.json 中目标 content_sha256 与 initial 相同"
+  ],
+  "recovery_trigger": null
+}
