@@ -2,7 +2,7 @@
   "bindings_ref": null,
   "capabilities_ref": null,
   "clock_id": "fixture-clock-d",
-  "code_commit": "7995d45",
+  "code_commit": "baadf62",
   "collection_summary": {
     "event_count": 14,
     "lost_count": 0,
@@ -17,12 +17,6 @@
       "id": "pwr-n3-short-001",
       "path": "inputs/readings.jsonl",
       "sha256": "346b3fa19a2a24ddf71f69d6ddd033ce42a7039d03ae550fc19ee4e533e88dc4",
-      "version": "1"
-    },
-    {
-      "id": "device.json",
-      "path": "inputs/device.json",
-      "sha256": "36a1c2b1ba8ce5492e43fc708f931afcec37a1d8e5ed7510243b615511722561",
       "version": "1"
     }
   ],
@@ -41,7 +35,7 @@
   "source_archive_ref": {
     "id": "D-prepare-power",
     "path": "source/prepare_power.py",
-    "sha256": "dd42528ac318a0a9aaefb745229983e00dca4cc1611d6bb7e034c1ed7b5e0e97",
+    "sha256": "a629c914487064b70dec4a7e281f43dc57b6ef112cdfb97bd4bda7a3048295bb",
     "version": "1"
   },
   "spec_refs": {

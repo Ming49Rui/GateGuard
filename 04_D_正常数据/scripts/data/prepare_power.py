@@ -858,10 +858,12 @@ def build_run(scenario: dict[str, Any], inputs_root: Path, manifests_root: Path,
         "bindings_ref": None,
         "spec_refs": spec_refs,
         "input_refs": [
+            # 只登记电力输入。预建配置副本（inputs/device.json）不是业务输入，不进 input_refs：
+            # F/B 用 input id 与 hash 做同源分组，四条 run 共用 "device.json" 这个 id 会把
+            # 四个 run 连成一个连通组，导致无法划分 train/validation。配置副本的字节仍随包
+            # 交付、被 checksums 覆盖，其 hash 也记在 initial/final_files 的 content_sha256 里。
             {"id": scenario["input_id"], "version": "1", "path": "inputs/readings.jsonl",
              "sha256": sha256_bytes(paths["jsonl"].read_bytes())},
-            {"id": "device.json", "version": "1", "path": "inputs/device.json",
-             "sha256": sha256_bytes(device_bytes)},
         ],
         "collection_summary": {"event_count": len(events), "lost_count": 0,
                                "uncorrelated_count": uncorrelated},
@@ -1104,6 +1106,19 @@ def cmd_verify(args: argparse.Namespace) -> int:
             failures.append(f"{scenario['run_id']} F质检: {finding.code} {finding.locator} {finding.message}")
         for problem in _check_run_models(run_dir, models):
             failures.append(f"{scenario['run_id']} B模型: {problem}")
+        # input_refs 只允许一条电力输入：device.json 曾以相同 id 出现在四个 run 里，
+        # 被 F/B 的同源分组当成"同一输入"，四个 run 连成一组后无法划分 train/validation。
+        input_refs = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))["input_refs"]
+        if len(input_refs) != 1:
+            failures.append(f"{scenario['run_id']}: input_refs 应只有 1 条电力输入，实际 {len(input_refs)} 条")
+        else:
+            ref = input_refs[0]
+            if ref["id"] != scenario["input_id"]:
+                failures.append(f"{scenario['run_id']}: input_refs[0].id={ref['id']!r} 应为输入包 id")
+            if ref["path"] != "inputs/readings.jsonl":
+                failures.append(f"{scenario['run_id']}: input_refs[0].path 应为 inputs/readings.jsonl")
+        for wrong in (ref for ref in input_refs if ref["path"].endswith("device.json")):
+            failures.append(f"{scenario['run_id']}: 预建配置 {wrong['path']} 不得登记到 input_refs")
         # 采集文件必须是输入记录的前 N 条逐字节保留（含缺测/非法行）
         records = [json.loads(line) for line
                    in (input_paths(scenario["input_id"], inputs_root)["jsonl"])

@@ -65,10 +65,10 @@ B/F 的既有测试在默认沙箱下会因为 `tempfile` 目录被拒写而报�
 
 | run_id | `checksums.sha256` 的 SHA-256（F 的 run_ref 用这个） |
 |---|---|
-| `normal-start-001` | `34273b20048f2edd966ebd896ca2552dd404ca1ccfe16f491bcb482e95523b79` |
-| `normal-restart-001` | `b6a921d209533015959f4307c2ce5ed3a603bdc1aee66299a8f6a8c1f2aa70de` |
-| `normal-input-switch-001` | `7003a5d8fd3a944a9fb71c2b18a2f0df97b0a19389c5f31dbd4baa2ef215d922` |
-| `normal-holdout-001` | `a768e47cb3c904c2b245f5e502a9f8600cf586562a0fc76493cc5746f4584132` |
+| `normal-start-001` | `538ebb2b919311693732dba912f7434f1fd0b1e44bc5c20dee4fec0b3563646b` |
+| `normal-restart-001` | `db0ad1f716aacbc4d86de8e8887c155f6bccb9b77f5ed2284285b3820b5b0291` |
+| `normal-input-switch-001` | `ddaa2879e14d1edf88ddf41db4b15f510c52882aaeb9ca8196966c1ae9e25e89` |
+| `normal-holdout-001` | `b8ae4f9506624b4e2520a5606518a86ef8a3789663753d20028956578829c489` |
 
 规格载荷 hash（与 B 的 `make_demo.py` 输出一致；`business_spec` 的 `962d4c54…`
 与 `learning_constraints.derived_from.sha256` 相符）：
@@ -154,7 +154,41 @@ B/F 的既有测试在默认沙箱下会因为 `tempfile` 目录被拒写而报�
 仍按组长要求：包放在 `04_D_正常数据/data/raw/normal/<run_id>/`（v1.0 §6.3 写的是
 `data/raw/<label>/<run_id>/`，层级相同、多一层前缀；组长已确认先放 D 文件夹）。
 
-## 8 已知限制
+## 8 F 阶段 2 反馈与修复（2026-12-01）
+
+F 拿 4 个包跑了 F 质检 → split → B 的 `Dataset.validate`，结论与处理如下。
+
+**F 的结论（D 照录）**
+
+- 四个包 F 质检 **passed，0 error**；warning 共 58 条，全是 `EVIDENCE_NOT_REAL`
+  （`evidence_kind=fixture`、launcher 是 D 的 fixture builder）。所以这 4 个包**只能做
+  管道联调，不能当阶段 2 的准入证据**，要等 A 的真采集。
+- 全放 train 时 B validate = passed；想划分出测试集时报 `GROUP_SPLIT_CONFLICT`。
+
+**阻塞点与责任**：每个 run 的 `metadata.input_refs` 都带一条 `id=device.json` 的预建配置
+副本，四条 run 共用同一个 id，被 F/B 的"同 input id/hash 即同源"规则连成一个连通组，
+于是无法划分。**这是 D 的 metadata 问题，不是 F 的代码问题。**
+
+**D 的修法（采用的是 F 两案里的第一个）**：`input_refs` 只登记电力输入
+`{id: <input_id>, path: inputs/readings.jsonl}`；`inputs/device.json` 仍随包交付、被
+checksums 覆盖、其 hash 记在 `initial_files`/`final_files`，但不再参与分组。没有改字段、
+没有改 schema，F 不用改代码。
+
+**修复后的分组（三组，可直接划分）**
+
+| 组 | run | 建议 |
+|---|---|---|
+| `pwr-n1-train-001` | `normal-start-001`、`normal-restart-001` | train |
+| `pwr-n3-short-001` | `normal-input-switch-001` | validation |
+| `pwr-n2-holdout-001` | `normal-holdout-001` | test |
+
+**防回归**：`prepare_power.py verify` 现在会硬检查每个 run 的 `input_refs`：必须恰好 1 条、
+id 等于输入包 id、path 为 `inputs/readings.jsonl`，且**禁止出现 device.json**。
+
+> 状态：本修复已在工作区完成并通过 `verify`，**尚未提交/推送**（等网络）。F 拿到新包后
+> 重新 split 即可；D 这边的 fixture 结论不因修复而升级为真实证据。
+
+## 9 已知限制
 
 - 没有 Ubuntu 环境前，所有 run 都只是契约形状样例，不能用于阻断率/覆盖性/性能结论。
 - 输入是合成数据，`device_id` 只是命名；不映射真实设备，不产生任何主机权限。
