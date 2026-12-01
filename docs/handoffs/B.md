@@ -8,6 +8,28 @@
 
 版本 2 保留 duty-config/duty-telemetry/duty-logs，并给禁止项新增编号；本版采集允许项只涵盖 readings.jsonl。原始 open 与写权限请求分别处理，别名须真实对象证据。
 
+## 2026-12-01 后续：A 的 v1.1 复核与 B-install-1 三项交付
+
+**导入 80e8d3c 后的最新结论：** A 已改四组 ARRAY_OF_MAPS + gg_active；不再把旧单槽四表数组问题当作当前代码实现。实际接口尚未对齐，完整差异与复现见 [核对记录](../notes/B-A-80e8d3-review.md)。本地 B 三项仍是未提交变更，A 只拉 main 看不到，须实际同步材料；下方 92d73e6 记录为首轮检查历史。
+
+完整交付见 [B → A/C 编译安装接口](../B_编译安装接口_v1.md)：PolicyBundle 的 19 个顶层字段、checksum 的 gateguard-json-v1 口径、Capabilities（13 字段）/Bindings（15 字段）的完整样例。代码定义新增三个可导入模型、uint64 上界、checksum 和数据图一致性检查，导出 Schema 已同步。
+
+样例在 schemas/fixtures/install-v1/：4 条允许载荷、4 个 scope，reports 无允许规则仍受保护。所有运行标识是 fixture，能力全部 unverified，profile 为手写 candidate/pending。规范化 Bundle 为 1729 字节，SHA-256=b954730e8772b6df8baf98d88ade8126d90d0876b4cdb324c247d53843e008f2。目录禁用 Git 换行转换，避免已封存样例的 hash 漂移。
+
+复核 A 的 92d73e6，在线 main 同文件内容相同。接受路径 key/scope/长度/自然对齐修订；**完整内核 ABI 不签收**：标准 HASH_OF_MAPS 单个 value 是一个兼容内层 map 引用，不能按 v1.1 §7 装四张异构表的 FD 数组。A 需选定可实现的同代布局，并明确内核资源根分类与 hash 命中后的完整路径复核。未编辑 A 的文件、共享头文件或 Linux 程序。
+
+真实验证命令（仓库根、PYTHONPATH=src、Python 3.12）：
+
+- `python 02_B_策略引擎/validate_install_contract.py`：passed；runtime_verified=false、policy_installed=false、install_readiness=not_checked。
+- `python -m unittest discover -s tests/b -p test_install_contract.py -v`：新增 19 项全通过，包括 checksum 篡改、代次/精度、scope 漏项、UTF-8 长度、资源身份、fixture 不冒充 real、已知 hash 碰撞。
+- `python -m unittest discover -s tests/b -v`：68 项，67 通过、1 软链接权限跳过，0 失败/错误，64.984 秒。
+- `python -m unittest discover -s scripts/data/tests -v`：F 的 19 项全通过，21.622 秒；未修改 F 程序。
+- 新文件语法、主交付文档 9 个本地链接/代码围栏、三个模型字段覆盖和已跟踪差异空白检查通过。
+
+`Policy.compile` 仍明确报 CAPABILITY_UNSUPPORTED；本次没有实现真实安装、审批策略、运行能力探测或宣布原子切换成功。下一步为 A 修订布局、A/C 交真实能力与可信绑定，然后 B 实现 compile 并共同验收。未切分支、提交或推送。
+
+给 A 的分发产物：artifacts/specifications/GateGuard_给A的编译安装接口包_B-install-1.zip，23 文件、47673 字节，SHA-256=a04e4d8214b27f7d815db3db7bd502a6aed58827ccb924059d022483643c0341。ZIP CRC/路径检查通过；解压到独立临时目录后，用包内代码和样例重新运行校验，结果 passed。ZIP 为忽略的生成产物，规范、代码与样例源文件随仓库管理。
+
 ## 文件和入口
 
 - src/gateguard/contracts/：模型、Schema 定义、错误、包读取和 Dataset.validate。
