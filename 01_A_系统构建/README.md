@@ -2,6 +2,8 @@
 
 任务编号 **A**。文档版本 3.2，2026-11-30；正式数据 schema 3.1。A/B/C 是三名参赛成员，D/E/F 是辅助任务编号；组长为 A/B/C 之一。
 
+集成交付更新：当前真实验收入口为 `python -m gateguard lab run`，详见根目录 README。Btrfs 的 `stat.st_dev` 与内核 `inode.i_sb.s_dev` 不一定相同；逐次读写检查已改用 Linux 6.12+ 的 `bpf_path_d_path` 获取可信路径，包含安装前已打开文件的实测。map ABI 的规则载荷保持不变，旧 inode 内层表保留兼容，当前裁决不再依赖它。`policy install` 保持前台，退出即卸载保护。
+
 先在 Ubuntu 验证最小 BPF LSM 拒绝，再实现单 collector 的真实文件访问采集、已支持动作的限制和目标暂停/终止。边界绕过、旧绑定与失败结果须可见。
 
 ## 从哪里开始

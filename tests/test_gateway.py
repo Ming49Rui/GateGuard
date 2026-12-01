@@ -88,7 +88,8 @@ def test_accepts_b_target_spec(tmp_path):
             "pid": None,
             "launch_info": {
                 "launcher": "C-test",
-                "live_root": str(root),
+                "live_root": "/fixture/collector/live",
+                "host_live_root": str(root),
                 "evidence_kind": "fixture",
             },
         }

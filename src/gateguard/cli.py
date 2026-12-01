@@ -1,8 +1,4 @@
-"""GateGuard CLI facade (C).
-
-Only C-owned commands are implemented here at this stage.  Policy/guard
-commands are placeholders that fail explicitly instead of pretending success.
-"""
+"""GateGuard CLI: offline tools, foreground protection and Linux acceptance."""
 
 from __future__ import annotations
 
@@ -99,6 +95,20 @@ def cmd_gateway_sample(args: argparse.Namespace) -> int:
     gateway.ensure_layout()
     records = gateway.sample_once()
     _print({"ok": True, "records": records})
+    return EXIT_OK
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    from .demo import create_demo
+    try:
+        result = create_demo(args.out)
+    except (ValueError, OSError) as exc:
+        _print(_error("PRECONDITION_FAILED", str(exc)))
+        return EXIT_PRECONDITION
+    _print(result)
+    if args.serve:
+        from .web.app import create_app
+        create_app(result["run_dir"], result["profile"]).run(host="127.0.0.1", port=args.port, debug=False)
     return EXIT_OK
 
 
@@ -215,8 +225,14 @@ def cmd_policy_install(args: argparse.Namespace) -> int:
     from .contracts import ContractError
     from .guard import GuardError
 
+    adapter = GuardAdapter()
     try:
-        result = GuardAdapter().compile_and_install(
+        from .contracts import checked
+        target = checked("TargetSpec", json.loads(Path(args.target).read_text(encoding="utf-8")))
+        bindings = checked("Bindings", json.loads(Path(args.bindings).read_text(encoding="utf-8")))
+        if target != bindings["target"]:
+            raise GuardError("--target differs from the registered Bindings target")
+        result = adapter.compile_and_install(
             args.profile,
             args.capabilities,
             args.bindings,
@@ -224,7 +240,8 @@ def cmd_policy_install(args: argparse.Namespace) -> int:
             install=not args.dry_run,
             mode=args.mode,
         )
-    except (ContractError, GuardError) as exc:
+    except (ContractError, GuardError, OSError, ValueError) as exc:
+        adapter.guard.shutdown()
         _print(_error("PRECONDITION_FAILED", str(exc), context={"profile": args.profile}))
         return EXIT_PRECONDITION
 
@@ -232,7 +249,35 @@ def cmd_policy_install(args: argparse.Namespace) -> int:
     if args.dry_run:
         return EXIT_OK
     install = result.get("install") or {}
-    return EXIT_OK if install.get("installed") else EXIT_PRECONDITION
+    if not install.get("installed"):
+        adapter.guard.shutdown()
+        return EXIT_PRECONDITION
+    # Keep the object that owns the BPF links alive. A one-shot successful
+    # receipt followed by EOF used to unload protection immediately.
+    import time
+    from .contracts.io import write_json
+    lifecycle_path = Path(args.out) / "runtime.json"
+    audit_path = Path(args.out) / "kernel-audit.jsonl"
+    write_json(lifecycle_path, {"active": True, "policy_version": install["policy_version"], "lifecycle": "foreground"})
+    print("Protection is active while this command runs. Ctrl+C unloads protection.", file=sys.stderr, flush=True)
+    try:
+        with audit_path.open("a", encoding="utf-8") as audit_file:
+            while True:
+                time.sleep(.2)
+                rows, lost = adapter.guard.audit()
+                for row in rows:
+                    audit_file.write(json.dumps(row, ensure_ascii=False) + "\n")
+                audit_file.flush()
+                if lost:
+                    print(f"AUDIT_LOST: {lost}", file=sys.stderr, flush=True)
+    except KeyboardInterrupt:
+        return EXIT_OK
+    except (GuardError, OSError) as exc:
+        _print(_error("RUNTIME_FAILED", str(exc)))
+        return EXIT_PRECONDITION
+    finally:
+        adapter.guard.shutdown()
+        write_json(lifecycle_path, {"active": False, "policy_version": install["policy_version"], "lifecycle": "stopped"})
 
 
 def cmd_mode_set(args: argparse.Namespace) -> int:
@@ -242,7 +287,7 @@ def cmd_mode_set(args: argparse.Namespace) -> int:
     _print(
         _error(
             "CAPABILITY_UNSUPPORTED",
-            "Guard.set_mode is not wired; A's guard/cgroup path is not available.",
+            "Use policy install --mode in the foreground session or lab run; this command cannot control another session.",
             context={"target": args.target, "mode": args.mode},
         )
     )
@@ -264,8 +309,8 @@ def cmd_web_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_scenario_run(args: argparse.Namespace) -> int:
-    if not _require_linux():
-        _print(_error("PLATFORM_UNSUPPORTED", "scenario run is Linux-only."))
+    if args.mode == "enforcing" and not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "enforcing scenarios require Linux."))
         return EXIT_UNSUPPORTED
 
     try:
@@ -298,8 +343,8 @@ def cmd_scenario_run(args: argparse.Namespace) -> int:
 
 
 def cmd_incident_recover(args: argparse.Namespace) -> int:
-    if not _require_linux():
-        _print(_error("PLATFORM_UNSUPPORTED", "incident recover is Linux-only."))
+    if args.execute and not _require_linux():
+        _print(_error("PLATFORM_UNSUPPORTED", "recovery execution requires Linux."))
         return EXIT_UNSUPPORTED
     try:
         from .response.service import Response
@@ -321,9 +366,6 @@ def cmd_incident_recover(args: argparse.Namespace) -> int:
 
 
 def cmd_incident_status(args: argparse.Namespace) -> int:
-    if not _require_linux():
-        _print(_error("PLATFORM_UNSUPPORTED", "incident status is Linux-only."))
-        return EXIT_UNSUPPORTED
     try:
         from .response.service import Response
     except Exception as exc:  # noqa: BLE001
@@ -341,9 +383,31 @@ def cmd_incident_status(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gateguard",
-        description="GateGuard C-role CLI: simulated gateway, offline tools, fixture runner, and Linux-only placeholders.",
+        description="GateGuard: collector file protection, isolated Linux recovery acceptance, and read-only dashboard.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    lab = sub.add_parser("lab", help="real Linux acceptance in a fresh isolated Btrfs sandbox")
+    lab_sub = lab.add_subparsers(dest="lab_command", required=True)
+    lab_run = lab_sub.add_parser("run", help="run real control/enforcement and stop/restore acceptance")
+    lab_run.add_argument("--out", required=True, help="new output directory; never overwritten")
+    lab_run.add_argument("--uid", required=True, type=int, help="non-root business worker UID")
+    lab_run.add_argument("--gid", required=True, type=int, help="business worker GID")
+    lab_run.add_argument("--approve-lab", required=True, metavar="OPERATOR", help="operator approving this isolated experiment's fixed policy and baseline")
+    def cmd_lab(args):
+        from .linuxlab import run_lab
+        try:
+            return run_lab(args.out, args.uid, args.gid, args.approve_lab)
+        except (RuntimeError, ValueError, OSError) as exc:
+            print(f"LAB_FAILED: {exc}", file=sys.stderr)
+            return 1
+    lab_run.set_defaults(func=cmd_lab)
+
+    demo = sub.add_parser("demo", help="create a portable offline visualization demo")
+    demo.add_argument("--out", required=True, help="new output directory")
+    demo.add_argument("--serve", action="store_true", help="open local read-only dashboard server")
+    demo.add_argument("--port", type=int, default=5000)
+    demo.set_defaults(func=cmd_demo)
 
     preflight = sub.add_parser("preflight", help="probe Linux capabilities needed by GateGuard")
     preflight.add_argument("--out", help="write JSON to this path")
@@ -389,7 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
     learn.add_argument("--out", required=True)
     learn.set_defaults(func=cmd_policy_learn)
 
-    install = policy_sub.add_parser("install", help="compile+install an approved profile")
+    install = policy_sub.add_parser("install", help="compile+install an approved profile and keep protection running in foreground")
     install.add_argument("--profile", required=True)
     install.add_argument("--target", required=True)
     install.add_argument("--bindings", required=True)

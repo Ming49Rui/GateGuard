@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import platform
 from pathlib import Path
 
 from gateguard.cli import main
@@ -40,8 +41,8 @@ def test_scenario_enforcing_is_precondition_failure(tmp_path, capsys):
             "enforcing",
         ]
     )
-    assert code == 4
-    assert "PolicyBundle" in capsys.readouterr().out
+    assert code == (4 if platform.system() == "Linux" else 3)
+    assert ("PolicyBundle" if platform.system() == "Linux" else "PLATFORM_UNSUPPORTED") in capsys.readouterr().out
 
 
 def test_incident_recover_dry_run_and_status(tmp_path, capsys):

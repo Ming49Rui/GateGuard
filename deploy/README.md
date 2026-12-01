@@ -40,26 +40,16 @@ sudo LIVE_ROOT=... RUN_DIR=... bash deploy/install.sh --install
 默认只渲染；`--install` 才复制 unit，`--enable` 才 enable collector/web。
 guard 不会被 enable；它是 A 的占位。
 
-## 演示
+## 当前演示入口
 
-```bash
-bash deploy/demo.sh --no-serve
-```
+Windows 运行 `powershell -ExecutionPolicy Bypass -File deploy/start.ps1` 查看本次真实验收记录；`-Mode offline` 生成明确标记为 FIXTURE 的新离线演示。
 
-它会用 C 的 fixture driver 准备一个临时 live、跑一个 normal manifest、生成 run 包。
-这是 fixture，不是真实采集/拦截/恢复。
+Linux 离线演示：`bash deploy/demo.sh --out /tmp/gg-demo-new --serve`，输出目录必须不存在。
 
-## rescue 计划
+真实限权及恢复：先 `bash deploy/setup-linux.sh` 编译，按根目录 README 的 `python -m gateguard lab run` 命令运行。该入口在新的 Btrfs 镜像和独立 cgroup 内完成真实实验；结束后卸载保护，保留证据和损坏副本。
 
-```bash
-bash deploy/rescue.sh --live-root /path/live --snapshot /path/snap
-```
+## 模板和旧命令的边界
 
-当前只打印恢复计划并返回 3（不支持执行）；真实恢复需要 A 的 freeze/terminate/wait
-和 B 的 Incident/RecoveryReport。
+这些 systemd 模板仍供后续生产常驻部署参考，不是当前已验收的一键常驻方案。不要把 collector/web 启动成功当作保护生效。需要保持保护的命令是前台运行的 `policy install`，退出即卸载。
 
-## 当前限制
-
-- 没有真实 cgroup/launcher；`target.json` 仍是 fixture。
-- 没有真实 guard 可执行文件，guard unit 只是模板。
-- 没有真实 recovery；rescue 只做计划。
+`deploy/rescue.sh` 和 `incident recover` 仍仅生成任意已有路径的恢复计划。当前真实恢复执行在拥有完整运行上下文的 `lab run` 中提供，不对未知业务自动执行恢复。

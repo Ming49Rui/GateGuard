@@ -31,6 +31,26 @@
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include "guard.skel.h"
+#include "guard_audit.h"
+
+static void json_text(const char *s, size_t limit) {
+    putchar('"');
+    for (size_t i=0; i<limit && s[i]; i++) {
+        unsigned char c=(unsigned char)s[i];
+        if (c=='"' || c=='\\') { putchar('\\'); putchar(c); }
+        else if (c<32) printf("\\u%04x",c); else putchar(c);
+    }
+    putchar('"');
+}
+static int audit_event(void *ctx, void *data, size_t size) {
+    if (size < sizeof(struct gg_audit_event)) return 0;
+    const struct gg_audit_event *e=data;
+    printf("AUDIT {\"ts_ns\":%llu,\"cgroup_id\":%llu,\"ino\":%llu,\"dev\":%u,\"pid\":%u,\"tid\":%u,\"resource_hash\":%u,\"action\":%u,\"denied\":%u,\"enforced\":%u,\"hook\":%u,\"policy_version\":",
+           (unsigned long long)e->ts_ns,(unsigned long long)e->cgroup_id,(unsigned long long)e->ino,
+           e->dev,e->pid,e->tid,e->resource_hash,e->action,e->denied,e->enforced,e->hook);
+    json_text(e->policy_version,32); printf(",\"path\":"); json_text(e->path,256); puts("}");
+    return 0;
+}
 
 #define MAX_LINE 4096
 #define MAX_ROOTS 8
@@ -329,9 +349,11 @@ static void do_mode(const char *name)
 
 int main(int argc, char **argv)
 {
-    libbpf_set_print(NULL);      /* 守护进程不刷 libbpf 调试日志 */
+    if (!getenv("GG_BPF_DEBUG")) libbpf_set_print(NULL);
     skel = guard__open_and_load();
     if (!skel) { reply("ERROR skeleton_load"); return 1; }
+    struct ring_buffer *audit = ring_buffer__new(bpf_map__fd(skel->maps.gg_audit), audit_event, NULL, NULL);
+    if (!audit) { guard__destroy(skel); return 1; }
     for (int s = 0; s < 2; s++)
         for (int i = 0; i < NGEN; i++) gens[s][i] = -1;
 
@@ -356,6 +378,11 @@ int main(int argc, char **argv)
             }
         } else if (!strncmp(line, "MODE ", 5)) {
             do_mode(line + 5);
+        } else if (!strcmp(line, "AUDIT")) {
+            ring_buffer__consume(audit);
+            __u64 lost=0; __u32 k=0;
+            bpf_map__lookup_elem(skel->maps.gg_audit_lost,&k,4,&lost,8,0);
+            reply("AUDIT_DONE lost=%llu",(unsigned long long)lost);
         } else if (!strcmp(line, "STATUS")) {
             reply("STATUS slot=%u install_epoch=%llu mode=%s",
                   active_slot, (unsigned long long)active_epoch, mode_name(current_mode));
@@ -368,6 +395,7 @@ int main(int argc, char **argv)
     }
 
     close_gen(0); close_gen(1);
+    ring_buffer__free(audit);
     guard__destroy(skel);
     free(rules); free(files);
     return 0;

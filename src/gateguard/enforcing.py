@@ -89,6 +89,9 @@ class GuardAdapter:
             compiled.bundle, compiled.bindings, compiled.capabilities
         )
         receipt = self.guard.install(prepared)
+        if not receipt.installed:
+            from .guard import GuardError
+            raise GuardError(f"Kernel installation failed: {receipt.reason}")
         mode_result = self.guard.set_mode(mode)
         return {
             "installed": receipt.installed,
@@ -129,14 +132,19 @@ def install_from_artifacts(
     bindings_path: str | Path,
     *,
     mode: str = "enforcing",
+    guard: Guard | None = None,
 ) -> dict[str, Any]:
-    """Install an already-compiled bundle (e.g. from run_joint/evidence)."""
+    """Install using a caller-owned long-lived Guard; caller must shut it down."""
+    if guard is None:
+        raise ContractError("PRECONDITION_FAILED", "Pass a long-lived Guard owner; a temporary owner would immediately unload protection")
     bundle = checked("PolicyBundle", _load(bundle_path, "bundle"))
     capabilities = checked("Capabilities", _load(capabilities_path, "capabilities"))
     bindings = checked("Bindings", _load(bindings_path, "bindings"))
-    guard = Guard()
     prepared = guard.prepare_install(bundle, bindings, capabilities)
     receipt = guard.install(prepared)
+    if not receipt.installed:
+        from .guard import GuardError
+        raise GuardError(f"Kernel installation failed: {receipt.reason}")
     mode_result = guard.set_mode(mode)
     return {
         "installed": receipt.installed,

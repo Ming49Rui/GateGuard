@@ -1,30 +1,24 @@
-LIBBPF_BOOTSTRAP ?= $(HOME)/libbpf-bootstrap
 CLANG ?= clang
 BPFTOOL ?= bpftool
-LIBBPF_SRC := $(LIBBPF_BOOTSTRAP)/libbpf/src
-LIBBPF_OBJ := $(abspath ./libbpf.a)
-INCLUDES := -I$(LIBBPF_BOOTSTRAP) -I$(LIBBPF_SRC)/root/usr/include -I.
-LDFLAGS := -lelf -lz
-
+CC ?= cc
+ARCH_INCLUDE := /usr/include/$(shell $(CC) -dumpmachine)
+LIBS := $(shell pkg-config --libs libbpf) -lelf -lz
+CFLAGS := -g -O2 -Wall $(shell pkg-config --cflags libbpf)
 .PHONY: all clean
-
-all: guard_loader
-
+all: guard_daemon guard_loader_bundle
 vmlinux.h:
-	sudo bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h
-
-guard.bpf.o: guard.bpf.c vmlinux.h
-	$(CLANG) -g -O2 -target bpf -D__TARGET_ARCH_x86 $(INCLUDES) -c guard.bpf.c -o guard.bpf.o
-
+	$(BPFTOOL) btf dump file /sys/kernel/btf/vmlinux format c > $@.tmp
+	mv $@.tmp $@
+guard.bpf.o: guard.bpf.c guard_audit.h vmlinux.h
+	$(CLANG) -g -O2 -target bpf -D__TARGET_ARCH_x86 -I$(ARCH_INCLUDE) -I. -c $< -o $@
 guard.skel.h: guard.bpf.o
-	$(BPFTOOL) gen skeleton guard.bpf.o name guard > guard.skel.h
-
-$(LIBBPF_OBJ): $(wildcard $(LIBBPF_SRC)/*.c) $(wildcard $(LIBBPF_SRC)/*.h)
-	$(MAKE) -C $(LIBBPF_SRC) BUILD_STATIC_ONLY=1 OBJDIR=$(dir $(LIBBPF_OBJ)) LIBDIR=$(dir $(LIBBPF_OBJ)) INCDIR=$(dir $(LIBBPF_OBJ))
-	cp $(LIBBPF_SRC)/libbpf.a $(LIBBPF_OBJ)
-
-guard_loader: guard_loader.c guard.skel.h $(LIBBPF_OBJ)
-	$(CLANG) -g -O2 -Wall $(INCLUDES) guard_loader.c $(LIBBPF_OBJ) $(LDFLAGS) -o guard_loader
-
+	$(BPFTOOL) gen skeleton $< name guard > $@.tmp
+	mv $@.tmp $@
+guard_daemon: guard_daemon.c guard_audit.h guard.skel.h
+	$(CC) $(CFLAGS) $< $(LIBS) -o $@
+guard_loader_bundle: guard_loader_bundle.c guard.skel.h
+	$(CC) $(CFLAGS) $< $(LIBS) -o $@
+guard_loader: guard_loader.c guard.skel.h
+	$(CC) $(CFLAGS) $< $(LIBS) -o $@
 clean:
-	rm -f guard_loader guard.bpf.o guard.skel.h vmlinux.h
+	rm -f guard_daemon guard_loader_bundle guard_loader guard.bpf.o guard.skel.h vmlinux.h

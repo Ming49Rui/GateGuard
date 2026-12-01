@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gateguard"
 version = "0.1.0"
-description = "GateGuard C-role skeleton: simulated power gateway, CLI and recovery orchestration"
+description = "Linux collector file-access protection, recovery and evidence dashboard"
 requires-python = ">=3.12"
 dependencies = [
   "flask>=3.0",
@@ -15,8 +15,14 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
+[project.scripts]
+gateguard = "gateguard.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"gateguard.web" = ["templates/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

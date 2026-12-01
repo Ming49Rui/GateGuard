@@ -134,8 +134,9 @@ class Response:
             state="blocked",
             steps=[RecoveryStep(name, detail) for name, detail in STEPS],
             error=(
-                "CAPABILITY_UNSUPPORTED: A's Cgroup.freeze/terminate/wait and "
-                "B's Incident/RecoveryReport are not available; no destructive action taken."
+                "CAPABILITY_UNSUPPORTED: this legacy plan endpoint does not own a live "
+                "runtime session. Use 'gateguard lab run' for integrated stop/restore "
+                "acceptance in a fresh sandbox; arbitrary existing service recovery is not exposed here."
             ),
             live_root=live_root,
             snapshot=snapshot,

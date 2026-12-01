@@ -41,6 +41,9 @@ if [[ -n "$SOURCE" ]]; then
     exit 2
   fi
   echo "copying pre-built tree from $SOURCE"
+  if [[ -n "$(find "$LIVE_ROOT" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+    echo "refusing to overwrite a non-empty live tree: $LIVE_ROOT" >&2; exit 2
+  fi
   cp -a "$SOURCE/." "$LIVE_ROOT/"
 else
   echo "creating empty pre-built tree at $LIVE_ROOT"
@@ -60,8 +63,8 @@ else
 }
 JSON
   fi
-  : > "$LIVE_ROOT/telemetry/readings.jsonl"
-  : > "$LIVE_ROOT/logs/collector.log"
+  touch "$LIVE_ROOT/telemetry/readings.jsonl"
+  touch "$LIVE_ROOT/logs/collector.log"
 fi
 
 mkdir -p "$LIVE_ROOT/reports"

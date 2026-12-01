@@ -60,6 +60,8 @@ def check_match(item: dict, location: str) -> None:
 
 
 def semantic_record(name: str, data: dict) -> None:
+    if name == "TargetSpec" and data["launch_info"]["evidence_kind"] == "real" and "host_live_root" in data["launch_info"]:
+        raise ContractError("DATA_INVALID", "host_live_root is only valid for offline fixture runs", name)
     if name in ("Incident", "Snapshot", "RecoveryReport"):
         from .recovery import validate_recovery_semantics
         validate_recovery_semantics(name, data)

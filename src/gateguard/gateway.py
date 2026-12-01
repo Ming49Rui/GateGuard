@@ -83,7 +83,8 @@ class Gateway:
         if _looks_like_target(target_or_root):
             self.target = target_or_root
             launch_info = target_or_root["launch_info"]
-            self.root = Path(launch_info["live_root"]).expanduser().resolve()
+            root = launch_info.get("host_live_root", launch_info["live_root"]) if launch_info.get("evidence_kind") == "fixture" else launch_info["live_root"]
+            self.root = Path(root).expanduser().resolve()
         else:
             self.target = None
             self.root = Path(target_or_root).expanduser().resolve()

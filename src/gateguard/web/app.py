@@ -15,7 +15,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, render_template
+from flask import Flask, render_template, jsonify
+from gateguard.contracts import ContractError
+from gateguard.contracts.io import Package
 
 FIXTURE_BANNER = (
     "This run is marked fixture. It is not a real process, syscall, cgroup, "
@@ -47,20 +49,12 @@ def _checksum_status(run_dir: Path) -> dict[str, Any]:
     checksum_file = run_dir / "checksums.sha256"
     if not checksum_file.exists():
         return {"status": "missing", "checked": 0, "failed": []}
-    failed: list[str] = []
-    checked = 0
-    for line in checksum_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        expected, _, relative = line.partition("  ")
-        if not relative:
-            continue
-        checked += 1
-        path = run_dir / relative
-        if not path.is_file() or _sha256(path) != expected:
-            failed.append(relative)
-    return {"status": "ok" if not failed else "failed", "checked": checked, "failed": failed}
+    package = Package(run_dir)
+    try:
+        package.checksums()
+    except (ContractError, OSError, UnicodeError) as exc:
+        return {"status": "failed", "checked": len(package.verified), "failed": [str(exc)]}
+    return {"status": "ok", "checked": len(package.verified), "failed": []}
 
 
 def _load_run(run_dir: Path, profile_path: Path | None = None) -> dict[str, Any]:
@@ -98,6 +92,11 @@ def _load_run(run_dir: Path, profile_path: Path | None = None) -> dict[str, Any]
         "checksums": _checksum_status(run_dir),
         "profile": profile,
         "rules": (profile or {}).get("rules", []),
+        "telemetry": _read_json(run_dir / "telemetry-preview.json", []) or [],
+        "gateway_health": _read_json(run_dir / "gateway-health.json", None),
+        "damage": _read_json(run_dir / "damage_files.json", None),
+        "incident": _read_json(run_dir / "incident.json", None),
+        "snapshot": _read_json(run_dir / "snapshot.json", None),
     }
 
 
@@ -115,6 +114,18 @@ def create_app(run_dir: str | Path, profile_path: str | Path | None = None) -> F
     def index():
         data = _load_run(run_path, profile)
         return render_template("index.html", **data)
+
+    @app.get("/api/run")
+    def run_data():
+        try:
+            return jsonify(_load_run(run_path, profile))
+        except (ValueError, OSError) as exc:
+            return {"error": "RUN_UNREADABLE", "message": str(exc)}, 422
+
+    @app.errorhandler(ValueError)
+    @app.errorhandler(OSError)
+    def invalid_run(error):
+        return render_template("error.html", message=str(error)), 422
 
     @app.get("/healthz")
     def healthz():

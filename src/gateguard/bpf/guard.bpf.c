@@ -17,8 +17,12 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 #include <bpf/bpf_core_read.h>
+#include "guard_audit.h"
 
 char LICENSE[] SEC("license") = "GPL";
+
+/* Linux >=6.12 trusted-path kfunc, available to BPF LSM file_permission. */
+extern int bpf_path_d_path(struct path *path, char *buf, size_t buf__sz) __ksym;
 
 #define EPERM 1
 #define FMODE_WRITE 0x2
@@ -222,6 +226,29 @@ static inline __u32 fnv1a32(const char *s, int len)
     return h;
 }
 
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 20); } gg_audit SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_ARRAY); __uint(max_entries, 1); __type(key, __u32); __type(value, __u64); } gg_audit_lost SEC(".maps");
+
+static __always_inline void audit_access(const char *path, struct file *file, __u32 rh,
+                                        __u32 action, __u32 denied, __u32 hook, __u32 slot)
+{
+    __u32 zero = 0;
+    struct gg_audit_event *e = bpf_ringbuf_reserve(&gg_audit, sizeof(*e), 0);
+    if (!e) { __u64 *lost = bpf_map_lookup_elem(&gg_audit_lost, &zero); if (lost) __sync_fetch_and_add(lost, 1); return; }
+    __builtin_memset(e, 0, sizeof(*e));
+    __u64 identity = bpf_get_current_pid_tgid();
+    e->pid = identity >> 32; e->tid = (__u32)identity;
+    e->ts_ns = bpf_ktime_get_ns(); e->cgroup_id = bpf_get_current_cgroup_id();
+    struct inode *in = BPF_CORE_READ(file, f_inode);
+    if (in) { e->ino = BPF_CORE_READ(in, i_ino); e->dev = BPF_CORE_READ(in, i_sb, s_dev); }
+    e->resource_hash = rh; e->action = action; e->denied = denied;
+    e->enforced = mode_is_enforcing(); e->hook = hook;
+    if (path) __builtin_memcpy(e->path, path, sizeof(e->path));
+    void *meta_map = bpf_map_lookup_elem(&gen_meta, &slot);
+    if (meta_map) { struct gg_meta *meta = bpf_map_lookup_elem(meta_map, &zero); if (meta) __builtin_memcpy(e->policy_version, meta->policy_version, 32); }
+    bpf_ringbuf_submit(e, 0);
+}
+
 /* 判断 path 是否落在某个资源根下；命中返回 1 并给出 resource_hash。
  * 要求前缀完全一致，且下一个字符是 '/' 或结束（避免 config 匹配 configX）。 */
 static __always_inline int resolve_resource(void *scope_map, const char *path, __u32 *out_rh)
@@ -256,47 +283,9 @@ static __always_inline int resolve_resource(void *scope_map, const char *path, _
     return 0;
 }
 
-SEC("lsm/file_open")
-int BPF_PROG(file_open, struct file *file)
+static __always_inline int check_path(struct file *file, const char *path, __u32 action, __u32 slot, __u32 hook)
 {
-    __u32 zero = 0;
-    char path[PATH_MAX_LEN] = {0};
-
-    // 0. 读活跃代槽位（本次裁决全程用这一个 slot，保证四表同代）
-    struct gg_active_val *av = bpf_map_lookup_elem(&gg_active, &zero);
-    if (!av)
-        return 0;
-    __u32 slot = av->slot;
-    if (slot > 1)
-        return -EPERM;   // 异常槽位，保守拒绝
-
-    // 1. 目标 cgroup
-    void *target_map = bpf_map_lookup_elem(&gen_target, &slot);
-    if (!target_map)
-        return 0;
-    __u64 *reg_cgid = bpf_map_lookup_elem(target_map, &zero);
-    __u64 cur_cgid = bpf_get_current_cgroup_id();
-    if (!reg_cgid || *reg_cgid != cur_cgid)
-        return 0;
-
-    // 2. 判定访问动作
-    //    file_open 钩子里 f_mode 可能尚未初始化，必须用 f_flags & O_ACCMODE
-    //    O_RDWR 同时需要读与写，此处按 write 记录；读由 file_permission(MAY_READ) 覆盖
-    __u32 acc = file->f_flags & O_ACCMODE;
-    __u32 action;
-    if (acc == O_WRONLY || acc == O_RDWR)
-        action = ACTION_WRITE;
-    else if (acc == O_RDONLY)
-        action = ACTION_READ;
-    else
-        return 0;
-
-    // 3. 真实路径
-    long len = bpf_d_path(&file->f_path, path, sizeof(path));
-    if (len < 0)
-        return 0;
-    __u32 ph = fnv1a32(path, sizeof(path));
-
+    __u32 ph = fnv1a32(path, PATH_MAX_LEN);
     // 4. scope 检查：按资源根前缀判定归属；scope 外放行，scope 内默认 deny
     void *scope_map = bpf_map_lookup_elem(&gen_scope, &slot);
     if (!scope_map)
@@ -339,6 +328,7 @@ int BPF_PROG(file_open, struct file *file)
             }
         }
         if (same) {
+            audit_access(path, file, rh, action, 0, hook, slot);
             bpf_printk("GateGuard: allow %s on %s\n",
                        action == ACTION_READ ? "read" : "write", path);
             return 0;
@@ -346,13 +336,60 @@ int BPF_PROG(file_open, struct file *file)
         bpf_printk("GateGuard: %s %s (hash hit but path mismatch) on %s\n",
                    mode_is_enforcing() ? "deny" : "would-deny",
                    action == ACTION_READ ? "read" : "write", path);
+        audit_access(path, file, rh, action, 1, hook, slot);
         return mode_is_enforcing() ? -EPERM : 0;
     }
 
     bpf_printk("GateGuard: %s %s (no rule) on %s (rh=0x%x action=%u)\n",
                mode_is_enforcing() ? "deny" : "would-deny",
                action == ACTION_READ ? "read" : "write", path, rh, action);
+    audit_access(path, file, rh, action, 1, hook, slot);
     return mode_is_enforcing() ? -EPERM : 0;
+}
+
+
+SEC("lsm/file_open")
+int BPF_PROG(file_open, struct file *file, int ret)
+{
+    if (ret) return ret;
+    __u32 zero = 0;
+    char path[PATH_MAX_LEN] = {0};
+
+    // 0. 读活跃代槽位（本次裁决全程用这一个 slot，保证四表同代）
+    struct gg_active_val *av = bpf_map_lookup_elem(&gg_active, &zero);
+    if (!av)
+        return 0;
+    __u32 slot = av->slot;
+    if (slot > 1)
+        return -EPERM;   // 异常槽位，保守拒绝
+
+    // 1. 目标 cgroup
+    void *target_map = bpf_map_lookup_elem(&gen_target, &slot);
+    if (!target_map)
+        return 0;
+    __u64 *reg_cgid = bpf_map_lookup_elem(target_map, &zero);
+    __u64 cur_cgid = bpf_get_current_cgroup_id();
+    if (!reg_cgid || *reg_cgid != cur_cgid)
+        return 0;
+
+    // 2. 判定访问动作
+    //    file_open 钩子里 f_mode 可能尚未初始化，必须用 f_flags & O_ACCMODE
+    //    O_RDWR 同时需要读与写，此处按 write 记录；读由 file_permission(MAY_READ) 覆盖
+    __u32 acc = file->f_flags & O_ACCMODE;
+    __u32 action;
+    if (acc == O_WRONLY || acc == O_RDWR)
+        action = ACTION_WRITE;
+    else if (acc == O_RDONLY)
+        action = ACTION_READ;
+    else
+        return 0;
+
+    // 3. 真实路径
+    long len = bpf_d_path(&file->f_path, path, sizeof(path));
+    if (len < 0)
+        return 0;
+
+    return check_path(file, path, action, slot, 0);
 }
 
 // ============================================================
@@ -372,8 +409,9 @@ int BPF_PROG(file_open, struct file *file)
 #define MAY_APPEND 0x10
 
 SEC("lsm/file_permission")
-int BPF_PROG(file_permission, struct file *file, int mask)
+int BPF_PROG(file_permission, struct file *file, int mask, int ret)
 {
+    if (ret) return ret;
     __u32 zero = 0;
 
     // 判定动作：写优先（O_RDWR 场景），否则读
@@ -402,39 +440,9 @@ int BPF_PROG(file_permission, struct file *file, int mask)
     if (!reg_cgid || *reg_cgid != cur_cgid)
         return 0;
 
-    // scope：file_permission 里 bpf_d_path 不可用，无法按路径前缀归属；
-    //        对象归属由 gg_inode（安装时按资源根解析并登记）保证，此处只要求 scope 非空。
-    void *scope_map = bpf_map_lookup_elem(&gen_scope, &slot);
-    if (!scope_map)
-        return 0;
-    struct gg_scope_key sk0 = { .idx = 0, .reserved = 0 };
-    if (!bpf_map_lookup_elem(scope_map, &sk0))
-        return 0;
-
-    // 用 inode + dev 标识文件对象（bpf_d_path 在 file_permission 不可用）
-    struct inode *in = BPF_CORE_READ(file, f_inode);
-    if (!in)
-        return 0;
-    struct gg_inode_key ikey = {
-        .ino = BPF_CORE_READ(in, i_ino),
-        .dev = (__u32)BPF_CORE_READ(in, i_sb, s_dev),
-        .reserved = 0,
-    };
-
-    // inode 白名单按动作位图判定（通过 gen_inode 取当前代的内层表）
-    // 未登记 = 不属于任何受保护资源 -> 系统文件，放行
-    void *inode_map = bpf_map_lookup_elem(&gen_inode, &slot);
-    if (!inode_map)
-        return 0;
-    __u32 *perm = bpf_map_lookup_elem(inode_map, &ikey);
-    if (!perm)
-        return 0;
-    __u32 want = (action == ACTION_WRITE) ? PERM_BIT_WRITE : PERM_BIT_READ;
-    if (*perm & want)
-        return 0;
-
-    bpf_printk("GateGuard: %s perm-%s on ino=%llu dev=%u (gen=%u)\n",
-               mode_is_enforcing() ? "deny" : "would-deny",
-               action == ACTION_WRITE ? "write" : "read", ikey.ino, ikey.dev, slot);
-    return mode_is_enforcing() ? -EPERM : 0;
+    char path[PATH_MAX_LEN] = {0};
+    long len = bpf_path_d_path(&file->f_path, path, sizeof(path));
+    if (len < 0)
+        return mode_is_enforcing() ? -EPERM : 0;
+    return check_path(file, path, action, slot, 1);
 }

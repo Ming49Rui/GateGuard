@@ -156,6 +156,10 @@ class Guard:
         btf = raw.get("btf") == "supported"
         lsm = raw.get("bpf_lsm") == "supported"
         cg2 = raw.get("cgroup_v2") == "supported"
+        try:
+            trusted_path = " bpf_path_d_path\n" in Path("/proc/kallsyms").read_text()
+        except OSError:
+            trusted_path = False
         env = "env-probe.txt"
 
         caps = {
@@ -196,8 +200,8 @@ class Guard:
                 "cgroup_v2": probe("supported" if cg2 else "unsupported",
                                    "cgroup.controllers 存在" if cg2 else "缺失", env),
                 # 对象解析：资源根拼接 + inode 白名单已端到端验证
-                "object_resolution": probe("supported",
-                                           "资源根拼接 + inode+dev 对象解析端到端验证",
+                "object_resolution": probe("supported" if trusted_path else "unsupported",
+                                           "逐次读写使用可信路径 kfunc；需要 bpf_path_d_path（Linux 6.12+），Btrfs stat 设备号不能替代内核设备号",
                                            "guard-e2e.txt"),
                 # 原子安装：初次切换已验证，但同一实例连续更新/回滚未测 -> unverified
                 "atomic_install": probe("supported",
@@ -212,6 +216,8 @@ class Guard:
                                     "truncate", "mmap_write", "exec", "connect"],
             "limitations": [
                 "object_resolution 仅验证单挂载点；跨挂载/bind mount 未测。",
+                "需要 Linux 6.12+ 的 bpf_path_d_path；缺失时拒绝编译/安装，不回退到仅打开时检查。",
+                "ABI 表容量为 4096，但当前前缀检查最多 8 个资源根；prepare_install 拒绝超过 8 根。",
             ],
         }
         checked("Capabilities", caps)
@@ -237,6 +243,11 @@ class Guard:
             raise GuardError(f"checksum 不匹配：计算 {actual}，声明 {declared}")
         if bundle["bundle_id"] != f"bundle:sha256:{actual}":
             raise GuardError(f"bundle_id 与 checksum 不一致：{bundle['bundle_id']}")
+        from gateguard.contracts.io import digest, json_bytes
+        if digest(json_bytes(bindings)) != bundle["bindings_ref"]["sha256"]:
+            raise GuardError("Bindings bytes differ from the compiled bundle reference")
+        if digest(json_bytes(capabilities)) != bundle["capabilities_ref"]["sha256"]:
+            raise GuardError("Capabilities bytes differ from the compiled bundle reference")
 
         # 2. 拒绝 fixture（B §7 第 3 步）
         if bundle.get("evidence_kind") == "fixture":
@@ -276,8 +287,8 @@ class Guard:
                 raise GuardError(f"必需能力检查 {name} 未通过：{st}（不能降级为保护成功）")
         for name in REQUIRED_ACTIONS:
             st = capabilities["actions"].get(name, {}).get("status")
-            if st == "unsupported":
-                raise GuardError(f"动作 {name} 不受支持")
+            if st != "supported":
+                raise GuardError(f"动作 {name} 未验证为支持：{st}")
 
         # 6. CAS：expected_version 与「当前已安装旧版本」比较
         if expected_version is not None:
@@ -298,8 +309,12 @@ class Guard:
 
     def _compile(self, bundle: dict, bindings: dict, capabilities: dict) -> PreparedInstall:
         """把 bundle 规则编译成内核可用的键（含资源根拼接）。"""
+        if len(bundle["scope"]) > 8:
+            raise GuardError("当前内核最多检查 8 个资源根")
         live_root = bindings["mount"]["live_root"]
         roots = {r["resource_id"]: r["root_relative_path"] for r in bindings["resources"]}
+        if any(len(f"{live_root.rstrip('/')}/{root}".encode()) >= 200 for root in roots.values()):
+            raise GuardError("受保护资源根路径必须短于 200 字节")
         registered_files = {
             r["resource_id"]: {f["relative_path"] for f in r["files"]}
             for r in bindings["resources"]
@@ -389,8 +404,10 @@ class Guard:
             )
 
         try:
+            from .runtime import validate_live_bindings
+            validate_live_bindings(prepared.bindings)
             daemon = self._ensure_daemon()
-        except GuardError as e:
+        except (GuardError, RuntimeError, OSError, ValueError, subprocess.SubprocessError) as e:
             return InstallReceipt(
                 installed=False, status="failed", map_abi_version=MAP_ABI_VERSION,
                 binding_generation=prepared.binding_generation,
@@ -507,6 +524,10 @@ class Guard:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, bufsize=1,
         )
+        import select
+        if not select.select([proc.stdout], [], [], 20)[0]:
+            proc.kill(); proc.wait(timeout=5)
+            raise GuardError("后端启动超时（20s）")
         ready = proc.stdout.readline().strip()
         if not ready.startswith("READY"):
             proc.kill()
@@ -524,6 +545,9 @@ class Guard:
             proc.stdin.flush()
         except (BrokenPipeError, ValueError) as e:
             raise GuardError(f"后端写入失败：{e}") from e
+        import select
+        if not select.select([proc.stdout], [], [], 15)[0]:
+            raise GuardError("后端回执超时（15s）")
         line = proc.stdout.readline()
         if not line:
             raise GuardError("后端无回执")
@@ -541,6 +565,25 @@ class Guard:
             except subprocess.TimeoutExpired:
                 self._daemon.kill()
         self._daemon = None
+
+    def audit(self) -> tuple[list[dict], int]:
+        """Drain kernel LSM records; verdicts are independent of syscall outcomes."""
+        if self._daemon is None or self._daemon.poll() is not None:
+            raise GuardError("guard daemon is not running")
+        self._daemon.stdin.write("AUDIT\n")
+        self._daemon.stdin.flush()
+        import select
+        if not select.select([self._daemon.stdout], [], [], 15)[0]:
+            raise GuardError("kernel audit response timeout")
+        rows = []
+        while True:
+            line = self._daemon.stdout.readline().strip()
+            if line.startswith("AUDIT_DONE "):
+                return rows, int(line.split("lost=", 1)[1])
+            if line.startswith("AUDIT "):
+                rows.append(json.loads(line[6:]))
+            else:
+                raise GuardError("invalid audit response: " + line[:120])
 
     @staticmethod
     def _parse_receipt(line: str, prepared: PreparedInstall) -> InstallReceipt:

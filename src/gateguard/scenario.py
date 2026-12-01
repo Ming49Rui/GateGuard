@@ -160,7 +160,10 @@ class ScenarioRunner:
         if TargetSpec is not None:
             target_data = TargetSpec.from_dict(target_data).to_dict()
 
-        live_root = Path(target_data["launch_info"]["live_root"])
+        launch = target_data["launch_info"]
+        if launch["evidence_kind"] != "fixture":
+            raise ContractError("PRECONDITION_FAILED", "fixture driver requires a fixture TargetSpec")
+        live_root = Path(launch.get("host_live_root", launch["live_root"]))
         if not live_root.exists():
             raise ContractError("PRECONDITION_FAILED", f"live_root does not exist: {live_root}")
 
@@ -308,7 +311,7 @@ class ScenarioRunner:
                     "comm": "fixture-collector",
                     "exe": "python",
                     "syscall": "fixture",
-                    "path": str(path),
+                    "path": launch["live_root"].rstrip("/") + "/" + resource + "/" + relative,
                     "target_path": None,
                     "flags": None,
                     "operation": op,

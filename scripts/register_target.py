@@ -65,8 +65,10 @@ def cgroup_id(path: Path) -> int:
     if rc != 0:
         errno = ctypes.get_errno()
         raise SystemExit(f"name_to_handle_at({path}) failed: {os.strerror(errno)} (try sudo)")
-    # kernfs handle: first 4 bytes are kn->id, little-endian on x86_64/aarch64.
-    return int.from_bytes(bytes(handle.f_handle[:4]), "little")
+    # kernfs ID is u64; truncating to u32 can silently target the wrong group.
+    if handle.handle_bytes < 8:
+        raise SystemExit("kernfs handle does not contain a full 64-bit cgroup ID")
+    return int.from_bytes(bytes(handle.f_handle[:8]), sys.byteorder)
 
 
 def main() -> int:
