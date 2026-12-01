@@ -371,9 +371,9 @@ def build_dataset(
     for run in accepted:
         shutil.copytree(run.path, out / "runs" / run.run_id)  # 字节副本
         # basis.source 若引用包内文件，必须在 dataset 层可解析（B 的校验会真的去读）
-        for extra in sorted((run.path / "specs").glob("*")):
-            if extra.is_file() and extra.suffix != ".json":
-                dest = out / "specs" / extra.name
+        for extra in sorted((run.path / "basis").glob("*")):
+            if extra.is_file():
+                dest = out / "basis" / extra.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 if not dest.is_file():
                     shutil.copy2(extra, dest)

@@ -174,7 +174,7 @@ class FixtureTest(unittest.TestCase):
             self.assertEqual("usable", row["normalization_status"])
             self.assertTrue(row["source_event_refs"])
             self.assertTrue(row["learning_eligible"], "train + normal + success 应准入")
-            self.assertIn(row["relative_path"], {"device.json", "2026-11-24.jsonl", "collector/run.log"})
+            self.assertIn(row["relative_path"], {"device.json", "readings.jsonl", "collector.log"})
         path = self.dataset / "normalized" / "run-v1" / "events.jsonl"
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         self.assertFalse(any(row["learning_eligible"] for row in rows), "violation run 不进入学习准入")
