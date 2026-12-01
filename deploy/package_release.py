@@ -19,6 +19,26 @@ def package(output):
     proof = repo / "artifacts/runtime-session-proof.json"
     if proof.is_file():
         files.add(proof.relative_to(repo).as_posix())
+    complete = repo / "artifacts/workflow-acceptance"
+    if complete.is_dir():
+        # Refuse to distribute merged/stale evidence from a previous run.
+        import sys
+        sys.path.insert(0, str(repo / "src"))
+        from gateguard.contracts import Dataset
+        from gateguard.contracts.recovery import validate_recovery_package
+        import json
+        for name in ("dataset", "evaluation"):
+            report = Dataset.validate(complete / name)
+            if not report.passed:
+                raise ValueError(f"Invalid complete workflow {name}: {report.errors}")
+        validate_recovery_package(complete / "run")
+        acceptance = json.loads((complete / "run/workflow/acceptance.json").read_text(encoding="utf-8"))
+        if acceptance.get("passed") is not True or acceptance.get("learned_policy_used") is not True:
+            raise ValueError("Complete workflow evidence did not pass")
+        files.update(p.relative_to(repo).as_posix() for p in complete.rglob("*") if p.is_file())
+    api_proof = repo / "artifacts/workflow-http-acceptance/api-acceptance.json"
+    if api_proof.is_file():
+        files.add(api_proof.relative_to(repo).as_posix())
     output.parent.mkdir(parents=True, exist_ok=True)
     checksums = []
     with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:

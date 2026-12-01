@@ -42,7 +42,7 @@ guard 不会被 enable；它是 A 的占位。
 
 ## 当前演示入口
 
-Windows 运行 `powershell -ExecutionPolicy Bypass -File deploy/start.ps1` 查看本次真实验收记录；`-Mode offline` 生成明确标记为 FIXTURE 的新离线演示。
+Windows 运行 `powershell -ExecutionPolicy Bypass -File deploy/start.ps1` 打开真实采集、规则审核、发布和恢复的完整流程面板；`-Mode verified` 查看固定历史结果，`-Mode offline` 生成明确标记为 FIXTURE 的新离线演示。
 
 Linux 离线演示：`bash deploy/demo.sh --out /tmp/gg-demo-new --serve`，输出目录必须不存在。
 
@@ -50,6 +50,6 @@ Linux 离线演示：`bash deploy/demo.sh --out /tmp/gg-demo-new --serve`，输�
 
 ## 模板和旧命令的边界
 
-这些 systemd 模板仍供后续生产常驻部署参考，不是当前已验收的一键常驻方案。不要把 collector/web 启动成功当作保护生效。需要保持保护的命令是前台运行的 `policy install`，退出即卸载。
+这些 systemd 模板仍供后续生产常驻部署参考，不是当前已验收的一键常驻方案。不要把 collector/web 启动成功当作保护生效。需要保持保护时使用前台 `policy install` 或托管 `workflow run`，退出后卸载。
 
-`deploy/rescue.sh` 和 `incident recover` 仍仅生成任意已有路径的恢复计划。当前真实恢复执行在拥有完整运行上下文的 `lab run` 中提供，不对未知业务自动执行恢复。
+`deploy/rescue.sh` 和 `incident recover` 仍仅生成任意已有路径的恢复计划。真实恢复由托管会话控制器执行；`incident recover --execute --session ...` 已接入同一控制器，不对未知业务自动恢复。

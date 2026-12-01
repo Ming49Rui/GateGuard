@@ -6,25 +6,35 @@ GateGuard 是给 Linux 上的电力采集程序使用的文件访问限制与故
 
 **首版以一个采集服务、一个保护挂载点、精确文件规则、基本读写限制、一个已检查的恢复快照、一次手动恢复，以及 CLI 和只读面板为交付范围。** 目录规则仍可离线研究，真实内核安装只接受精确规则。
 
-正式数据格式为 **schema 3.1**。当前已打通 B 的规则编译、A 的真实内核裁决、C 的独立 Btrfs 实验恢复和只读页面。Ubuntu 虚拟机一次验收 **19/19 项通过**：控制组与限权组对比、安装前已打开文件的读写、普通用户正常采集、独立数据损坏恢复、绑定换代及恢复后继续拦截。电力数值使用合成输入，文件访问、内核裁决和 Btrfs 操作是真实执行。
+正式数据格式为 **schema 3.1**。首版单采集服务的完整流程已经真实联调：**正常读写采集 → F 标准化与质检 → B 精确规则学习 → 正常验证 → 人工审核 → 真实发布 → 独立测试与越权拦截 → 手动停服恢复 → 新进程重新采集 → 取回完整证据**。审核前保持观察模式，候选规则不会自动发布。电力数值为合成输入，文件读写、内核裁决与 Btrfs 恢复真实执行。
 
-## 在这台 Windows 机器查看
+## Windows 启动和操作
 
-在仓库根目录的 PowerShell 运行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\start.ps1
-```
-
-打开 **http://127.0.0.1:5001**。默认读取本次真实验收记录 `artifacts/linux-acceptance`；页面展示采样、允许范围、内核裁决、独立操作结果、恢复与损失。它是历史运行记录，不能据此认为虚拟机当前仍开启保护。按 Ctrl+C 停止页面。
-
-如果只想生成跨平台离线演示：
+先开启已配置的 Ubuntu 虚拟机，再在仓库根目录 PowerShell 执行：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\start.ps1 -Mode offline
+powershell -ExecutionPolicy Bypass -File .\deploy\start.ps1 -Mode live -Duration 600
 ```
 
-离线页面会明确标注 FIXTURE，不把预计拒绝计为真实阻断。新电脑需要先安装 Python 3.12+，执行 `py -3.12 -m venv .venv` 和 `.\.venv\Scripts\python.exe -m pip install -e ".[test]"`。
+输入虚拟机 SSH/sudo 密码后，打开 **http://127.0.0.1:5001**。保持终端打开。默认 SSH 为 `ming@192.168.161.129`，远端目录 `/home/ming/GateGuard-delivery-01`，可用 `-SSHHost`、`-SSHUser`、`-RemoteRepo` 修改。
+
+页面按实际阶段开放操作：
+
+1. 自动收集独立的正常运行记录，生成训练、验证和保留测试集；经过 F 的共享标准化与 B 的严格数据校验后生成候选规则。
+2. 查看具体文件的读写权限、来源条数及正常验证结果，填写审核人，点击 **审核通过**。也可以拒绝；拒绝不会发布。
+3. 点击 **发布策略并验证**。B 编译后由 A 真实安装并启用限权，运行控制组/限权组测试。安装回执成功后才显示发布成功。
+4. 点击 **损坏数据并恢复**。只在本次新建实验区注入独立损坏，保存证据、停止旧进程、恢复文件、重新登记并安装保护，再验证新采样。
+5. 恢复后可点击 **尝试越权修改配置**、**立即采样**。点击 **结束本次实验**，停止业务和保护，下载并校验完整数据、学习、评测和恢复证据。
+
+每次会话保存在新的 `artifacts/live-*`；会话内有 `run/`（原始内核与恢复证据）、`dataset/`（标准学习数据）、`learning/`（候选和学习报告）、`evaluation/`（独立控制/限权测试数据）。`run/workflow/` 记录候选 SHA256、审核、发布回执和全流程验收。审核与发布绑定同一份候选摘要，内容变化需重新审核。
+
+真实联调已覆盖 **19/19 项核心检查**，并通过与前端相同的接口验证审核、发布、恢复、人工越权测试、模式切换、场景执行、幂等提交及结束取证。自动验收的审核记录明确标注 `integration_test`，不冒充用户人工签字。用户实际操作默认记录人工审核。
+
+恢复步骤为方便观看加入停顿，显示耗时包含停顿，不能作为性能结论。窗口超过 5 秒没收到更新，会显示保护状态无法确认。等待审核/恢复超过 15 分钟会结束实验；恢复后采样时长由 `-Duration` 指定，最长 1 小时。中途关闭窗口，在取得远端结束证据前不会声称已完成清理。
+
+首次在新电脑运行：安装 Python 3.12+，执行 `py -3.12 -m venv .venv` 和 `.\.venv\Scripts\python.exe -m pip install -e ".[test,remote]"`。更换虚拟机时先用 OpenSSH 核对主机公钥；当前开发机已有已验证的记录。密码只在进程内存中，不写入仓库或分发包。实验控制接口仅监听本机回环地址，检查 Host、Origin 和会话操作令牌，不接受任意 shell 命令、文件路径或在线修改权限表。
+
+旧的自动实验仍可用 `python -m gateguard live ... --automatic-lab`；历史/离线展示分别用 `deploy/start.ps1 -Mode verified` 和 `-Mode offline`。历史模式不会启动新实验，离线页面标明 FIXTURE。
 
 ## Ubuntu 重新运行真实验收
 
@@ -46,11 +56,28 @@ sudo env PYTHONPATH="$PWD/src" .venv/bin/python -m gateguard lab run \
 
 实际保护已有实例时，使用 `policy install --profile ... --target ... --bindings ... --capabilities ... --out ... --mode enforcing`；该命令保持前台运行，**退出便卸载保护**。不要把旧安装回执当作当前保护状态。
 
+## Ubuntu 托管会话命令
+
+网页和 CLI 都使用同一会话控制器，不再分别启动另一套保护。
+
+```bash
+# 单独启动完整流程；等待审核命令，直播文件在输出目录/live.json
+sudo env PYTHONPATH="$PWD/src" python3 -m gateguard workflow run \
+  --out "$HOME/gg-workflow-new" --uid "$(id -u)" --gid "$(id -g)" \
+  --approve-lab "$(id -un)" --live-seconds 600
+# 在另一个终端查看阶段、候选摘要、事故 ID 和快照 ID
+sudo env PYTHONPATH="$PWD/src" python3 -m gateguard workflow status --session "$HOME/gg-workflow-new"
+# 其余固定动作通过 workflow command --action approve/publish/recover/stop 提交
+# approve 需要 --reviewer 和 --candidate-sha256，publish 需要同一 --candidate-sha256
+```
+
+`policy approve --profile ... --dataset ... --sha256 ... --reviewer ... --out <新目录>` 也可离线审核同一格式候选。`mode set --session ... --mode enforcing` 切换当前会话；`scenario run --session ... --manifest ... --out <新目录> --mode enforcing` 提交已登记文件的基本读写场景；`incident recover --execute --session ... --incident ... --point ... --request ...` 提交当前事故/快照的恢复请求，`incident status` 查询真实报告。恢复仅在流程等待恢复时执行一次，错误事故或快照会被拒绝。
+
 ## 已验证范围
 
-本次验收采用人工明确的实验职责规则，不是对真实电厂数据或大量独立测试集的效果评测。恢复比较文件内容及 mode/uid/gid，实测恢复后有新样本；字节损失、ACL、xattr 没有测量，报告保持未知。内核支持已登记文件的基本 read/write；不承诺限制 root、所有 mmap/rename/unlink 绕过和长路径。当前实验根路径须短于 200 字节，规则绝对路径不超过 239 字节。
+当前工作流在已批准的职责边界内，从真实正常读写记录生成精确规则并由操作者审核发布；保留的旧 lab 使用固定实验规则。两者都不是对真实电厂或大规模独立样本的效果评测。恢复比较文件内容及 mode/uid/gid，实测恢复后有新样本；字节损失、ACL、xattr 没有测量，报告保持未知。内核支持已登记文件的基本 read/write；不承诺限制 root、所有 mmap/rename/unlink 绕过和长路径。当前实验根路径须短于 200 字节，规则绝对路径不超过 239 字节。
 
-`lab run` 是完整的隔离实验入口。原 `scenario run` 保留离线数据驱动，原 `incident recover` 保留计划/幂等查询；它们不对任意现有服务自动执行恢复。生产常驻部署、多服务及通用恢复控制台属于后续扩展。面板仅本机只读，提供 `/healthz` 和 `/api/run`。
+`workflow run` 是完整流程入口；`lab run` 保留固定规则的低层回归入口。`mode set`、`scenario run` 和 `incident recover --execute` 已可通过 `--session <会话目录>` 接入同一运行会话。无会话时保留离线/计划行为，不对未知生产服务执行恢复。多服务、现场设备、root 对抗和未声明支持的文件操作仍不属于首版保证。面板提供 `/healthz`、`/api/run`，托管会话额外提供受保护的 `/api/action`。
 
 本机测试：`$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m pytest`。真实验收包是运行证据，不直接冒充满足训练/测试划分规范的 Dataset；D/E/F 的离线数据处理入口保持原有流程。
 

@@ -53,6 +53,7 @@ class RecoveryJob:
     live_root: str | None = None
     snapshot: str | None = None
     dry_run: bool = True
+    runtime_session: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -69,7 +70,8 @@ class RecoveryJob:
             "live_root": self.live_root,
             "snapshot": self.snapshot,
             "dry_run": self.dry_run,
-            "local_scaffold": True,
+            "runtime_session": self.runtime_session,
+            "local_scaffold": self.runtime_session is None,
         }
 
 
@@ -103,6 +105,7 @@ class Response:
                     live_root=data.get("live_root"),
                     snapshot=data.get("snapshot"),
                     dry_run=data.get("dry_run", True),
+                    runtime_session=data.get("runtime_session"),
                 )
             )
         return jobs
@@ -121,9 +124,12 @@ class Response:
         live_root: str | None = None,
         snapshot: str | None = None,
         dry_run: bool = True,
+        session_dir: str | Path | None = None,
     ) -> RecoveryJob:
         for existing in self._jobs():
             if existing.request_id == request_id:
+                if existing.incident_id != incident_id or existing.point_id != point_id:
+                    raise ValueError("request_id already belongs to another recovery")
                 return existing
 
         job = RecoveryJob(
@@ -141,7 +147,15 @@ class Response:
             live_root=live_root,
             snapshot=snapshot,
             dry_run=dry_run,
+            runtime_session=str(Path(session_dir).resolve()) if session_dir and not dry_run else None,
         )
+        if job.runtime_session:
+            from gateguard.workflow import send_command
+            send_command(job.runtime_session, "recover", request_id=request_id,
+                incident_id=incident_id, point_id=point_id)
+            job.state = "queued"; job.error = None
+            for step in job.steps:
+                step.status = "pending"
         self._write(job)
         return job
 
@@ -150,7 +164,7 @@ class Response:
         if not path.is_file():
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
-        return RecoveryJob(
+        job = RecoveryJob(
             job_id=data["job_id"],
             incident_id=data["incident_id"],
             point_id=data["point_id"],
@@ -162,4 +176,27 @@ class Response:
             live_root=data.get("live_root"),
             snapshot=data.get("snapshot"),
             dry_run=data.get("dry_run", True),
+            runtime_session=data.get("runtime_session"),
         )
+        if job.runtime_session:
+            root = Path(job.runtime_session) / "run"
+            commands_path = root / "workflow/commands.json"
+            if commands_path.is_file():
+                for command in json.loads(commands_path.read_text(encoding="utf-8")):
+                    if command["request_id"] == job.request_id and command["status"] == "rejected":
+                        job.state = "failed"; job.error = command["message"]
+                        self._write(job)
+            if (root / "recovery_report.json").is_file():
+                from gateguard.contracts.recovery import validate_recovery_context
+                incident = json.loads((root / "incident.json").read_text(encoding="utf-8"))
+                snapshot = json.loads((root / "snapshot.json").read_text(encoding="utf-8"))
+                report = json.loads((root / "recovery_report.json").read_text(encoding="utf-8"))
+                validate_recovery_context(incident, snapshot, report)
+                if report["incident_id"] != job.incident_id or report["recovery_point_id"] != job.point_id:
+                    raise ValueError("recovery report identities differ from job")
+                job.state = report["outcome"]
+                if job.state == "restored":
+                    for step in job.steps:
+                        step.status = "passed"
+                self._write(job)
+        return job

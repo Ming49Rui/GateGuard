@@ -1,11 +1,6 @@
-"""Read-only GateGuard panel (C).
-
-The panel is intentionally narrow:
-
-- binds to loopback only (the CLI refuses non-loopback hosts);
-- reads one fixed run directory and one optional profile;
-- exposes GET routes only; there is no approve/install/mode/recover write route;
-- marks fixture runs clearly so a fixture is never mistaken for a real run.
+"""Local dashboard. Historical views are read-only; managed live workflows
+optionally expose token-protected, same-origin fixed experiment actions.
+No endpoint accepts arbitrary paths, shell commands or policy edits.
 """
 
 from __future__ import annotations
@@ -15,7 +10,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, render_template, jsonify
+from flask import Flask, render_template, jsonify, request, abort
+import secrets
+import hmac
+from urllib.parse import urlsplit
 from gateguard.contracts import ContractError
 from gateguard.contracts.io import Package
 
@@ -97,28 +95,70 @@ def _load_run(run_dir: Path, profile_path: Path | None = None) -> dict[str, Any]
         "damage": _read_json(run_dir / "damage_files.json", None),
         "incident": _read_json(run_dir / "incident.json", None),
         "snapshot": _read_json(run_dir / "snapshot.json", None),
+        "runtime": None,
+        "live_enabled": False,
+        "workflow": None,
     }
 
 
-def create_app(run_dir: str | Path, profile_path: str | Path | None = None) -> Flask:
+def create_app(run_dir: str | Path, profile_path: str | Path | None = None, *, live_path=None, live_provider=None, action_handler=None) -> Flask:
     run_path = Path(run_dir).expanduser().resolve()
     if not run_path.is_dir():
         raise FileNotFoundError(f"run directory not found: {run_path}")
     profile = Path(profile_path).expanduser().resolve() if profile_path else None
+    live_file = Path(live_path).resolve() if live_path else None
+    def display_data():
+        if live_provider:
+            return live_provider()
+        if live_file:
+            from gateguard.live import read_live
+            return read_live(live_file)
+        return _load_run(run_path, profile)
 
     app = Flask(__name__, template_folder="templates")
     app.config["GATEGUARD_RUN_DIR"] = str(run_path)
     app.config["GATEGUARD_PROFILE"] = str(profile) if profile else None
+    app.config["MAX_CONTENT_LENGTH"] = 128 * 1024
+    control_token = secrets.token_urlsafe(32) if action_handler else None
+
+    @app.before_request
+    def local_host_only():
+        # Prevent an unrelated website from using DNS rebinding to read the
+        # local action token. No CORS headers are granted.
+        if urlsplit("//" + request.host).hostname not in ("localhost", "127.0.0.1", "::1"):
+            abort(403)
+
+    @app.context_processor
+    def control_context():
+        return {"control_enabled": action_handler is not None, "control_token": control_token}
+
+    if action_handler:
+        @app.post("/api/action")
+        def action():
+            if not hmac.compare_digest(request.headers.get("X-GateGuard-Token", ""), control_token):
+                return {"error": "CONTROL_TOKEN_REQUIRED"}, 403
+            origin = request.headers.get("Origin")
+            if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
+                return {"error": "ORIGIN_REJECTED"}, 403
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict) or set(body) - {"action", "request_id", "reviewer", "candidate_sha256", "mode", "manifest", "review_kind"}:
+                return {"error": "INVALID_COMMAND"}, 400
+            try:
+                return jsonify(action_handler(body)), 202
+            except (ValueError, OSError) as exc:
+                return {"error": "ACTION_REJECTED", "message": str(exc)}, 409
 
     @app.get("/")
     def index():
-        data = _load_run(run_path, profile)
+        data = display_data()
         return render_template("index.html", **data)
 
     @app.get("/api/run")
     def run_data():
         try:
-            return jsonify(_load_run(run_path, profile))
+            response = jsonify(display_data())
+            response.headers["Cache-Control"] = "no-store"
+            return response
         except (ValueError, OSError) as exc:
             return {"error": "RUN_UNREADABLE", "message": str(exc)}, 422
 
@@ -129,7 +169,7 @@ def create_app(run_dir: str | Path, profile_path: str | Path | None = None) -> F
 
     @app.get("/healthz")
     def healthz():
-        return {"ok": True, "run_dir": str(run_path), "read_only": True}
+        return {"ok": True, "run_dir": str(run_path), "read_only": action_handler is None}
 
     return app
 

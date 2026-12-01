@@ -281,6 +281,10 @@ def cmd_policy_install(args: argparse.Namespace) -> int:
 
 
 def cmd_mode_set(args: argparse.Namespace) -> int:
+    if getattr(args, "session", None):
+        from .workflow import send_command
+        _print(send_command(args.session, "mode", mode=args.mode))
+        return EXIT_OK
     if not _require_linux():
         _print(_error("PLATFORM_UNSUPPORTED", "mode set is Linux-only."))
         return EXIT_UNSUPPORTED
@@ -309,6 +313,18 @@ def cmd_web_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_scenario_run(args: argparse.Namespace) -> int:
+    if getattr(args, "session", None):
+        from .contracts import checked
+        from .contracts.io import write_json
+        from .workflow import send_command
+        manifest = checked("ScenarioManifest", json.loads(Path(args.manifest).read_text(encoding="utf-8")))
+        result = send_command(args.session, "scenario", manifest=manifest,
+            mode="permissive" if args.mode == "control" else "enforcing")
+        output = Path(args.out)
+        output.mkdir(parents=True, exist_ok=False)
+        write_json(output / "request.json", result)
+        _print(result)
+        return EXIT_OK
     if args.mode == "enforcing" and not _require_linux():
         _print(_error("PLATFORM_UNSUPPORTED", "enforcing scenarios require Linux."))
         return EXIT_UNSUPPORTED
@@ -360,9 +376,10 @@ def cmd_incident_recover(args: argparse.Namespace) -> int:
         live_root=args.live_root,
         snapshot=args.snapshot,
         dry_run=not args.execute,
+        session_dir=getattr(args, "session", None),
     )
     _print(job.as_dict())
-    return EXIT_UNSUPPORTED if args.execute else EXIT_OK
+    return EXIT_UNSUPPORTED if args.execute and job.state == "blocked" else EXIT_OK
 
 
 def cmd_incident_status(args: argparse.Namespace) -> int:
@@ -387,6 +404,57 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    live = sub.add_parser("live", help="watch a real VM demonstration over SSH")
+    live.add_argument("--ssh-host", required=True)
+    live.add_argument("--ssh-user", required=True)
+    live.add_argument("--ssh-port", type=int, default=22)
+    live.add_argument("--remote-repo", required=True)
+    live.add_argument("--known-hosts", help="verified SSH known_hosts file; default is ~/.ssh/known_hosts")
+    live.add_argument("--duration", type=int, default=180, help="seconds of sampling after recovery (1..3600)")
+    live.add_argument("--port", type=int, default=5001)
+    live.add_argument("--out", help="new local session directory")
+    live.add_argument("--automatic-lab", action="store_true", help="use the earlier fixed-rule automatic lab instead of the review workflow")
+    def cmd_live(args):
+        from .live_remote import serve_remote
+        return serve_remote(args)
+    live.set_defaults(func=cmd_live)
+
+    workflow = sub.add_parser("workflow", help="real data collection, learning, review, publish and recovery")
+    workflow_sub = workflow.add_subparsers(dest="workflow_command", required=True)
+    workflow_status = workflow_sub.add_parser("status", help="show phase, candidate hash and real session identifiers")
+    workflow_status.add_argument("--session", required=True)
+    def cmd_workflow_status(args):
+        from .live import read_live
+        data = read_live(Path(args.session) / "live.json")
+        _print({"runtime": data["runtime"], "workflow": data.get("workflow")})
+        return 0
+    workflow_status.set_defaults(func=cmd_workflow_status)
+    workflow_run = workflow_sub.add_parser("run", help="run an operator-controlled isolated workflow")
+    workflow_run.add_argument("--out", required=True)
+    workflow_run.add_argument("--uid", required=True, type=int)
+    workflow_run.add_argument("--gid", required=True, type=int)
+    workflow_run.add_argument("--approve-lab", required=True)
+    workflow_run.add_argument("--live-seconds", type=int, default=180)
+    workflow_run.add_argument("--pace", type=float, default=.3)
+    workflow_run.add_argument("--stream-json", action="store_true")
+    def cmd_workflow_run(args):
+        from .workflow import run_workflow
+        return run_workflow(args.out, args.uid, args.gid, args.approve_lab,
+            live_seconds=args.live_seconds, pace=args.pace, stream=args.stream_json)
+    workflow_run.set_defaults(func=cmd_workflow_run)
+    workflow_command = workflow_sub.add_parser("command", help="send a fixed command to a registered local workflow session")
+    workflow_command.add_argument("--session", required=True)
+    workflow_command.add_argument("--action", required=True)
+    workflow_command.add_argument("--reviewer")
+    workflow_command.add_argument("--candidate-sha256")
+    workflow_command.add_argument("--mode", choices=("learning", "permissive", "enforcing"))
+    def cmd_workflow_command(args):
+        from .workflow import send_command
+        fields = {k: getattr(args, k) for k in ("reviewer", "candidate_sha256", "mode") if getattr(args, k) is not None}
+        _print(send_command(args.session, args.action, **fields))
+        return 0
+    workflow_command.set_defaults(func=cmd_workflow_command)
+
     lab = sub.add_parser("lab", help="real Linux acceptance in a fresh isolated Btrfs sandbox")
     lab_sub = lab.add_subparsers(dest="lab_command", required=True)
     lab_run = lab_sub.add_parser("run", help="run real control/enforcement and stop/restore acceptance")
@@ -394,10 +462,14 @@ def build_parser() -> argparse.ArgumentParser:
     lab_run.add_argument("--uid", required=True, type=int, help="non-root business worker UID")
     lab_run.add_argument("--gid", required=True, type=int, help="business worker GID")
     lab_run.add_argument("--approve-lab", required=True, metavar="OPERATOR", help="operator approving this isolated experiment's fixed policy and baseline")
+    lab_run.add_argument("--live-seconds", type=int, default=0, help="continue real sampling after recovery")
+    lab_run.add_argument("--pace", type=float, default=0, help="presentation pause per stage (0..2 seconds)")
+    lab_run.add_argument("--stream-json", action="store_true", help="emit live views for an authenticated SSH bridge")
     def cmd_lab(args):
         from .linuxlab import run_lab
         try:
-            return run_lab(args.out, args.uid, args.gid, args.approve_lab)
+            return run_lab(args.out, args.uid, args.gid, args.approve_lab,
+                live_seconds=args.live_seconds, pace=args.pace, stream=args.stream_json)
         except (RuntimeError, ValueError, OSError) as exc:
             print(f"LAB_FAILED: {exc}", file=sys.stderr)
             return 1
@@ -436,6 +508,28 @@ def build_parser() -> argparse.ArgumentParser:
     policy = sub.add_parser("policy", help="offline policy commands")
     policy_sub = policy.add_subparsers(dest="policy_command", required=True)
 
+    approve = policy_sub.add_parser("approve", help="approve an exact candidate after checking its displayed SHA256 and validation")
+    approve.add_argument("--profile", required=True)
+    approve.add_argument("--dataset", required=True)
+    approve.add_argument("--sha256", required=True)
+    approve.add_argument("--reviewer", required=True)
+    approve.add_argument("--out", required=True)
+    def cmd_policy_approve(args):
+        from .workflow import approve_candidate
+        from .policy import Policy
+        from .contracts.dataset import LearningDataset
+        from .contracts.io import write_json
+        raw = Path(args.profile).read_bytes(); candidate = json.loads(raw)
+        dataset = LearningDataset(Path(args.dataset))
+        business = dataset.package.json(dataset.index["spec_refs"]["business_spec"]["path"], "BusinessSpec")
+        validation = Policy.validate_replay(candidate, Path(args.dataset), "validation").to_dict()
+        approved, review = approve_candidate(candidate, args.sha256, raw, validation, business, args.reviewer)
+        output = Path(args.out); output.mkdir(parents=True, exist_ok=False)
+        write_json(output / "profile.json", approved); write_json(output / "review.json", review)
+        _print({"profile": str(output / "profile.json"), "review": review})
+        return 0
+    approve.set_defaults(func=cmd_policy_approve)
+
     explain = policy_sub.add_parser("explain", help="explain one rule in a profile")
     explain.add_argument("--profile", required=True)
     explain.add_argument("--rule", required=True)
@@ -466,7 +560,8 @@ def build_parser() -> argparse.ArgumentParser:
     mode = sub.add_parser("mode", help="set guard mode (requires A)")
     mode_sub = mode.add_subparsers(dest="mode_command", required=True)
     mode_set = mode_sub.add_parser("set", help="set learning/permissive/enforcing")
-    mode_set.add_argument("--target", required=True)
+    mode_set.add_argument("--target")
+    mode_set.add_argument("--session", help="registered running workflow session")
     mode_set.add_argument("--mode", required=True, choices=("learning", "permissive", "enforcing"))
     mode_set.set_defaults(func=cmd_mode_set)
 
@@ -483,6 +578,7 @@ def build_parser() -> argparse.ArgumentParser:
     scenario_sub = scenario.add_subparsers(dest="scenario_command", required=True)
     run = scenario_sub.add_parser("run", help="run a manifest with the C fixture driver")
     run.add_argument("--manifest", required=True)
+    run.add_argument("--session", help="execute basic read/write on this running workflow session")
     run.add_argument("--out", required=True)
     run.add_argument("--target", default="examples/power_gateway/target.json")
     run.add_argument("--mode", choices=("control", "fixture", "enforcing"), default="control")
@@ -499,7 +595,8 @@ def build_parser() -> argparse.ArgumentParser:
     recover.add_argument("--state-dir")
     recover.add_argument("--live-root")
     recover.add_argument("--snapshot")
-    recover.add_argument("--execute", action="store_true", help="request execution; currently unsupported")
+    recover.add_argument("--execute", action="store_true", help="execute on a registered workflow session")
+    recover.add_argument("--session", help="registered workflow session; required for execution")
     recover.set_defaults(func=cmd_incident_recover)
     status = incident_sub.add_parser("status", help="query a recovery job")
     status.add_argument("--job", required=True)

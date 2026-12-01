@@ -1,6 +1,10 @@
 param(
-    [ValidateSet('verified', 'offline')][string]$Mode = 'verified',
-    [int]$Port = 5001
+    [ValidateSet('live', 'verified', 'offline')][string]$Mode = 'live',
+    [int]$Port = 5001,
+    [string]$SSHHost = '192.168.161.129',
+    [string]$SSHUser = 'ming',
+    [string]$RemoteRepo = '/home/ming/GateGuard-delivery-01',
+    [int]$Duration = 180
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
@@ -11,7 +15,15 @@ if (-not (Test-Path -LiteralPath $pythonExe)) {
 $env:PYTHONPATH = Join-Path $repoRoot 'src'
 $env:PYTHONUTF8 = '1'
 Set-Location -LiteralPath $repoRoot
-if ($Mode -eq 'offline') {
+if ($Mode -eq 'live') {
+    $liveArgs = @('-m', 'gateguard', 'live', '--ssh-host', $SSHHost, '--ssh-user', $SSHUser,
+        '--remote-repo', $RemoteRepo, '--duration', $Duration, '--port', $Port)
+    $knownHostsPath = Join-Path $repoRoot 'artifacts\ssh_known_hosts'
+    if (Test-Path -LiteralPath $knownHostsPath) {
+        $liveArgs += @('--known-hosts', $knownHostsPath)
+    }
+    & $pythonExe @liveArgs
+} elseif ($Mode -eq 'offline') {
     $demoOutput = Join-Path $repoRoot ('artifacts\demo-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     & $pythonExe -m gateguard demo --out $demoOutput --serve --port $Port
 } else {

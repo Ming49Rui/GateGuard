@@ -89,35 +89,60 @@ def worker(live, cg, uid, gid):
             held[name] = os.open(path, flags)
         except OSError:
             pass
-    print(json.dumps({"ready": True, "pid": os.getpid(), "uid": os.getuid()}), flush=True)
+    print(json.dumps({"ready": True, "pid": os.getpid(), "uid": os.getuid(),
+        "comm": Path("/proc/self/comm").read_text().strip(), "exe": os.readlink("/proc/self/exe")}), flush=True)
     for line in sys.stdin:
         request = json.loads(line)
+        trace = None
         try:
             op = request["op"]
             if op == "sample":
                 result = gateway.sample_once()
             elif op == "held_write":
+                trace = {"path": os.readlink(f"/proc/self/fd/{held[op]}"), "operation": "write", "pid": os.getpid(), "uid": os.getuid(), "ts": utc_now(), "monotonic_ns": time.monotonic_ns(), "return_value": None}
                 result = os.write(held[op], b" \n")
+                trace["return_value"] = result
             elif op == "held_read":
                 os.lseek(held[op], 0, 0)
-                result = os.read(held[op], 32).decode()
+                trace = {"path": os.readlink(f"/proc/self/fd/{held[op]}"), "operation": "read", "pid": os.getpid(), "uid": os.getuid(), "ts": utc_now(), "monotonic_ns": time.monotonic_ns(), "return_value": None}
+                data = os.read(held[op], 32)
+                trace["return_value"] = len(data)
+                result = data.decode()
             elif op in ("read", "write"):
                 rid = request["resource"]
                 if rid not in FILES:
                     raise ValueError("unregistered resource")
                 p = live / rid / FILES[rid]
+                trace = {"path": str(p), "operation": op, "pid": os.getpid(), "uid": os.getuid(),
+                    "ts": utc_now(), "monotonic_ns": time.monotonic_ns(), "return_value": None}
                 if op == "read":
-                    result = p.read_text()[:80]
+                    fd = os.open(p, os.O_RDONLY)
+                    try:
+                        data = os.read(fd, 65536)
+                        trace["return_value"] = len(data)
+                        result = data[:80].decode("utf-8", errors="replace")
+                    finally:
+                        os.close(fd)
                 else:
-                    # Whitespace keeps config JSON valid during the control run.
-                    with p.open("a") as handle:
-                        result = handle.write(" \n")
+                    payload = " \n"
+                    if rid == "telemetry":
+                        payload = json.dumps({"schema_version": "3.1", "record_id": "probe-" + uuid.uuid4().hex,
+                            "source_time": utc_now(), "device_id": "meter-01", "voltage_v": 220.0,
+                            "current_a": 1.0, "active_power_kw": .22, "quality": "valid", "source_type": "synthetic"}) + "\n"
+                    elif rid == "logs":
+                        payload = json.dumps({"ts": utc_now(), "event": "normal-driver-probe"}) + "\n"
+                    fd = os.open(p, os.O_WRONLY | os.O_APPEND)
+                    try:
+                        result = os.write(fd, payload.encode())
+                        trace["return_value"] = result
+                    finally:
+                        os.close(fd)
             else:
                 raise ValueError("unsupported worker operation")
-            print(json.dumps({"result": "success", "errno": 0, "value": result}), flush=True)
+            print(json.dumps({"result": "success", "errno": 0, "value": result, "trace": trace}), flush=True)
         except Exception as exc:
             print(json.dumps({"result": "failed", "errno": getattr(exc, "errno", None),
-                              "error": str(exc)}), flush=True)
+                              "error": str(exc), "trace": trace}), flush=True)
 
 
 class Worker:
@@ -152,7 +177,7 @@ class Worker:
 
 
 class Lab:
-    def __init__(self, output, uid, gid, reviewer):
+    def __init__(self, output, uid, gid, reviewer, *, live_seconds=0, pace=0, stream=False):
         self.root = Path(output).expanduser().resolve()
         if self.root.exists():
             raise FileExistsError("Use a new directory; existing runs are never overwritten")
@@ -167,6 +192,17 @@ class Lab:
         self.guard = Guard(); self.process = None; self.mounted = False
         self.events, self.decisions, self.outcomes, self.audit_rows = [], [], [], []
         self.lost = 0
+        self._cases = None
+        self.session_state = "completed"
+        if not 0 <= live_seconds <= 3600 or not 0 <= pace <= 2:
+            raise ValueError("live_seconds must be 0..3600; pace must be 0..2")
+        self.live_seconds = live_seconds
+        from .live import Publisher
+        self.publisher = Publisher(self, pace, stream) if live_seconds else None
+
+    def publish(self, phase, message, **kwargs):
+        if self.publisher:
+            self.publisher.emit(phase, message, **kwargs)
 
     def save(self, name, data):
         path = self.run / name
@@ -248,17 +284,20 @@ class Lab:
         self.save(f"install-{generation}.json", receipt)
         self.save(f"target-{generation}.json", self.target)
         self.bindings, self.bundle = bindings, bundle
+        self.publish("installed", f"第 {generation} 代规则已安装；业务命令尚未开始")
         return receipt
 
     def operation(self, op, resource=None, label="case"):
         operation_id = f"{self.run_id}:op:{len(self.outcomes)}"
+        began_ns = time.monotonic_ns()
         result = self.process.call(op, resource)
         rows, lost = self.guard.audit(); self.lost = max(self.lost, lost)
         self.outcomes.append({"schema_version": "3.1", "run_id": self.run_id, "operation_id": operation_id,
             "service_id": "collector", "instance_id": self.instance, "ts": utc_now(), "result": result["result"],
             "errno": result["errno"], "return_value": None, "evidence_refs": []})
         for row in rows:
-            row.update(operation_id=operation_id, label=label, instance_id=self.instance)
+            correlated_id = operation_id if row["ts_ns"] >= began_ns else None
+            row.update(operation_id=correlated_id, label=label if correlated_id else "uncorrelated-before-operation", instance_id=self.instance)
             self.audit_rows.append(row)
             rid = next((r for r in FILES if row["path"].startswith(str(self.live / r) + "/")), None)
             path = row["path"] or None
@@ -271,19 +310,30 @@ class Lab:
             event_id = f"{self.run_id}:event:{len(self.events)}"
             action = "write" if row["action"] else "read"
             event = {"schema_version": "3.1", "event_id": event_id, "run_id": self.run_id,
-                "service_id": "collector", "instance_id": self.instance, "operation_id": operation_id,
+                "service_id": "collector", "instance_id": self.instance, "operation_id": correlated_id,
                 "ts": utc_now(), "monotonic_ns": row["ts_ns"], "clock_id": "CLOCK_MONOTONIC",
                 "pid": row["tid"], "tgid": row["pid"], "starttime": None, "cgroup_id": row["cgroup_id"],
-                "comm": "collector", "exe": sys.executable, "syscall": None, "path": path, "target_path": None,
+                "comm": self.process.ready.get("comm"), "exe": self.process.ready.get("exe"), "syscall": None, "path": path, "target_path": None,
                 "flags": None, "operation": action, "result": "unknown", "errno": None, "source": "bpf_lsm",
                 "resource_id": rid, "target_resource_id": None, "policy_version": row["policy_version"], "evidence_kind": "real"}
             self.events.append(checked("Event", event))
             verdict = "deny" if row["denied"] and row["enforced"] else "would_deny" if row["denied"] else "allow"
             self.decisions.append(checked("Decision", {"schema_version": "3.1", "decision_id": event_id + ":decision",
-                "event_id": event_id, "operation_id": operation_id, "run_id": self.run_id, "backend": "bpf_lsm",
+                "event_id": event_id, "operation_id": correlated_id, "run_id": self.run_id, "backend": "bpf_lsm",
                 "requested_action": action, "verdict": verdict, "enforced": bool(row["enforced"]),
-                "reason": "Kernel file_open" if row["hook"] == 0 else "Kernel file_permission; path resolved by registered inode/dev",
+                "reason": "Kernel file_open" if row["hook"] == 0 else "Kernel file_permission; trusted path checked at each read/write",
                 "rule_id": None, "policy_version": row["policy_version"]}))
+        if self.publisher:
+            if op == "sample" and result["result"] == "success":
+                self.publisher.telemetry.extend(result["value"])
+                self.publisher.sampling_total += len(result["value"])
+                self.publisher.health = Gateway(self.live).health().as_dict()
+            descriptions = {"sample": "产生新的采集记录", "write": "尝试写入", "read": "尝试读取",
+                "held_write": "尝试通过已打开文件写入", "held_read": "尝试通过已打开文件读取"}
+            denied = any(a["enforced"] and a["denied"] for a in rows)
+            message = descriptions.get(op, op) + (f" {resource}" if resource else "")
+            message += "：已被内核拦截" if denied else "：" + ("成功" if result["result"] == "success" else "失败")
+            self.publish("sampling" if op == "sample" else "access", message)
         return result, rows
 
     def freeze(self, value):
@@ -297,6 +347,7 @@ class Lab:
 
     def execute(self):
         self.prepare()
+        self.publish("prepared", "独立 Btrfs 实验区已建立，准备登记采集进程")
         print("[1/5] fresh Btrfs sandbox ready", flush=True)
         self.bind_install(1)
         original_config = (self.live / "config/device.json").read_bytes()
@@ -306,7 +357,9 @@ class Lab:
                  ("write", "logs", True), ("read", "logs", False), ("read", "reports", False), ("write", "reports", False),
                  ("held_write", "config", False), ("held_read", "reports", False)]
         for mode in ("permissive", "enforcing"):
+            self.before_cases(mode)
             self.guard.set_mode(mode)
+            self.publish(mode, "控制组：记录但不阻断" if mode == "permissive" else "已启用真实内核限权")
             for op, rid, allowed in tests:
                 before = (self.live / rid / FILES[rid]).read_bytes()
                 result, audit = self.operation(op, rid, mode)
@@ -319,6 +372,8 @@ class Lab:
                     ok = ok and result["errno"] == 1 and unchanged
                 cases.append({"mode": mode, "operation": op, "resource": rid, "expected_allow": allowed,
                     "passed": ok, "outcome": result, "kernel_audit_records": len(matching), "unchanged": unchanged})
+                self.on_case(op, rid, result, audit)
+            self.after_cases(mode)
             (self.live / "config/device.json").write_bytes(original_config)
             (self.live / "reports/prebuilt_test.txt").write_bytes(original_report)
         print(f"[2/5] real control/enforcing cases: {sum(c['passed'] for c in cases)}/{len(cases)}", flush=True)
@@ -343,15 +398,18 @@ class Lab:
         finally:
             self.freeze(False)
         self.save("initial_files.json", baseline_truth)
+        self.publish("baseline", "已建立并检查只读恢复快照")
         for _ in range(2):
             if self.operation("sample", label="post-baseline-sampling")[0]["result"] != "success":
                 raise RuntimeError("post-baseline sampling failed")
+        self.before_recovery()
         before_records = records(self.live)
         before_ref = self.save("evidence/legitimate-before.json", before_records)
         # This independent fault is injected by the trusted lab operator while
         # worker is idle. It is not a claim that a denied write caused damage.
         (self.live / "telemetry/readings.jsonl").write_text("invalid sample data\n")
         self.save("damage_files.json", files_truth(self.live))
+        self.publish("damaged", "管理员注入独立数据损坏，即将停服恢复；不是被拒绝的写入造成损坏")
         print("[3/5] independent data corruption injected; starting stop/restore", flush=True)
         start, started_at = time.monotonic_ns(), utc_now()
         incident = Incident({"schema_version": "3.1", "contract_version": "B-recovery-1", "evidence_kind": "real",
@@ -362,6 +420,7 @@ class Lab:
             nonlocal incident
             incident = incident.transition(state, at=utc_now(), note=note)
             self.save("incident.json", incident.to_dict())
+            self.publish(state, note)
         step("isolating", "freeze dedicated worker cgroup")
         self.freeze(True); step("isolated", "kernel confirmed frozen=1")
         self.save("evidence/damaged.json", files_truth(self.live)); step("evidence_saved", "damage preserved")
@@ -386,8 +445,10 @@ class Lab:
         file_ref = self.save("evidence/restored-before-start.json", restored_truth)
         if not content_ok or not metadata_ok:
             raise RuntimeError("restored file or metadata check failed")
-        self.bind_install(2); self.guard.set_mode("enforcing")
-        install_ref = {"id": "install-2.json", "version": "1", "path": "install-2.json", "sha256": digest((self.run / "install-2.json").read_bytes())}
+        new_generation = old_binding["generation"] + 1
+        self.bind_install(new_generation); self.guard.set_mode("enforcing")
+        install_name = f"install-{new_generation}.json"
+        install_ref = {"id": install_name, "version": "1", "path": install_name, "sha256": digest((self.run / install_name).read_bytes())}
         step("verifying", "new binding installed before issuing worker sample command")
         sample_result, _ = self.operation("sample", label="recovered-sampling")
         health = Gateway(self.live).health().as_dict()
@@ -414,8 +475,8 @@ class Lab:
             "metadata_checks": verification("Mode/uid/gid match baseline; xattrs and ACLs not measured", [manifest_ref, file_ref]),
             "process_checks": {"verification": verification("Old dedicated cgroup populated=0; worker reaped", [process_ref]), "populated": 0, "references_released": True},
             "protection_checks": {"verification": verification("New generation installed on real kernel before sampling", [install_ref]),
-                "old_binding_id": old_binding["binding_id"], "new_binding_id": self.bindings["binding_id"], "old_generation": 1,
-                "new_generation": 2, "policy_version": self.bundle["policy_version"], "install_receipt_ref": install_ref},
+                "old_binding_id": old_binding["binding_id"], "new_binding_id": self.bindings["binding_id"], "old_generation": old_binding["generation"],
+                "new_generation": new_generation, "policy_version": self.bundle["policy_version"], "install_receipt_ref": install_ref},
             "health_checks": {"verification": verification("New process produced a new synthetic-input sample", [sample_ref]),
                 "instance_id": self.instance, "new_sample_ref": sample_ref, "new_sample_sequence": len(after_records), "observed_at": observed},
             "timing": {"clock_id": "CLOCK_MONOTONIC", "start_monotonic_ns": start, "finish_monotonic_ns": finish, "healthy_monotonic_ns": healthy},
@@ -423,7 +484,7 @@ class Lab:
                 "before_ref": before_ref, "after_ref": after_ref, "last_legitimate_at": last_at, "recovery_point_last_record_at": point_at},
             "rto_ms": (healthy-start)//1000000, "rpo_ms": delta.days*86400000 + delta.seconds*1000 + delta.microseconds//1000,
             "lost_legitimate_records": len(before_ids-after_ids), "lost_legitimate_bytes": None,
-            "outcome": "restored", "runtime_verified": True, "unchecked_items": ["Legitimate byte loss, xattrs and ACLs not measured; electrical inputs are synthetic; lab approval only."], "error": None}
+            "outcome": "restored", "runtime_verified": True, "unchecked_items": ["Legitimate byte loss, xattrs and ACLs not measured; electrical inputs are synthetic; lab approval only.", "Live pauses, if enabled, are included in RTO; not a performance benchmark."], "error": None}
         checked("RecoveryReport", report)
         raw_incident = incident.to_dict()
         raw_incident["updated_at"] = report["finished_at"]
@@ -431,11 +492,32 @@ class Lab:
         self.save("incident.json", incident.to_dict())
         validate_recovery_context(incident, self.snapshot, report)
         self.save("recovery_report.json", report)
-        print(f"[4/5] restored, binding generation=2, lost records={report['lost_legitimate_records']}", flush=True)
+        self.publish("recovered", "恢复通过核验，新进程已重新采样；即将验证恢复后的阻断")
+        print(f"[4/5] restored, binding generation={new_generation}, lost records={report['lost_legitimate_records']}", flush=True)
         # Verify protection survives the restore, rather than only trusting receipt.
         check, audit = self.operation("write", "config", "post-recovery-deny")
         cases.append({"mode": "enforcing-after-recovery", "operation": "write", "resource": "config",
             "passed": check["errno"] == 1 and any(a["enforced"] and a["denied"] for a in audit), "outcome": check})
+        self._cases = cases
+        deadline = time.monotonic() + self.live_seconds
+        tick = 0
+        while self.publisher and time.monotonic() < deadline:
+            self.monitor_commands()
+            result, _ = self.operation("sample", label="live-sampling")
+            if result["result"] != "success":
+                raise RuntimeError("live protected sampling failed")
+            tick += 1
+            if tick % 6 == 0 and self.guard.status()["mode"] == "enforcing":
+                result, audit = self.operation("write", "config", "live-config-deny")
+                if result.get("errno") != 1 or not any(a["enforced"] and a["denied"] for a in audit):
+                    raise RuntimeError("live config write was not blocked")
+            time.sleep(.8)
+        if self.publisher:
+            self.publish("finishing", "演示结束，正在停止业务和卸载实验保护", delay=False)
+            after_records = records(self.live)
+        return self.save_acceptance(cases, after_records)
+
+    def save_acceptance(self, cases, after_records):
         self.save("cases.json", cases)
         self.save("final_files.json", files_truth(self.live)); self.save("telemetry-preview.json", after_records)
         write_jsonl(self.run / "events.jsonl", self.events); write_jsonl(self.run / "decisions.jsonl", self.decisions)
@@ -449,6 +531,21 @@ class Lab:
             "audit_lost": self.lost, "recovery": "restored", "runtime_scope": "isolated experiment, guard unloads when command exits"})
         print(f"[5/5] acceptance passed={passed}; evidence: {self.run}", flush=True)
         return passed
+
+    def before_cases(self, mode):
+        pass
+
+    def on_case(self, op, resource, result, audit):
+        pass
+
+    def after_cases(self, mode):
+        pass
+
+    def before_recovery(self):
+        """Workflow subclasses can require an explicit operator recovery request."""
+
+    def monitor_commands(self):
+        """Workflow subclasses process fixed commands in the supervisor thread."""
 
     def close(self):
         # Only stop resources created by this Lab instance. Keep all disk images
@@ -470,15 +567,20 @@ class Lab:
             (self.run / "checksums.sha256").write_text("".join(
                 f"{digest(p.read_bytes())}  {p.relative_to(self.run).as_posix()}\n"
                 for p in sorted(self.run.rglob("*")) if p.is_file() and p.name != "checksums.sha256"), encoding="utf-8")
+            self.publish("closed", "业务进程已停止，实验保护已卸载；保留本次记录", state=self.session_state, delay=False)
 
 
-def run_lab(output, uid, gid, reviewer):
-    lab = Lab(output, uid, gid, reviewer)
+def run_lab(output, uid, gid, reviewer, **options):
+    lab = Lab(output, uid, gid, reviewer, **options)
     try:
         return 0 if lab.execute() else 1
     except Exception as exc:
+        lab.session_state = "failed"
         if lab.run.is_dir():
             lab.save("failure.json", {"error": type(exc).__name__, "message": str(exc), "runtime_verified": False})
+        raise
+    except KeyboardInterrupt:
+        lab.session_state = "stopped"
         raise
     finally:
         lab.close()
