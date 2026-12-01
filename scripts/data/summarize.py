@@ -380,6 +380,13 @@ def recovery_metrics(dataset_dir: Path, dataset: dict[str, Any]) -> dict[str, An
     rpo = [r.get("rpo_ms") for r in reports if isinstance(r.get("rpo_ms"), (int, float))]
     lost_records = [r.get("lost_legitimate_records") for r in reports if isinstance(r.get("lost_legitimate_records"), int)]
     lost_bytes = [r.get("lost_legitimate_bytes") for r in reports if isinstance(r.get("lost_legitimate_bytes"), int)]
+    kinds = sorted({str(r.get("evidence_kind")) for r in reports if r.get("evidence_kind")})
+    runtime = [r.get("runtime_verified") for r in reports if r.get("runtime_verified") is not None]
+    note = "RPO 是时间窗口，损失单列；不合并为‘零丢失’"
+    if kinds == ["fixture"]:
+        note += "；报告 evidence_kind=fixture，不能当作真实恢复证据"
+    if runtime and not any(runtime):
+        note += "；runtime_verified 全为 false，恢复未在真实内核上验证"
     return {
         "status": "measured",
         "reports": len(reports),
@@ -389,7 +396,9 @@ def recovery_metrics(dataset_dir: Path, dataset: dict[str, Any]) -> dict[str, An
         "lost_legitimate_records": sum(lost_records) if lost_records else None,
         "lost_legitimate_bytes": sum(lost_bytes) if lost_bytes else None,
         "outcomes": [r.get("outcome") for r in reports],
-        "note": "RPO 是时间窗口，损失单列；不合并为‘零丢失’",
+        "evidence_kind": kinds or None,
+        "runtime_verified": any(runtime) if runtime else None,
+        "note": note,
     }
 
 
