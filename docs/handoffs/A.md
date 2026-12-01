@@ -97,6 +97,7 @@ A 发布 `map-abi.md`，B 确认四点后冻结为 **v1.0**：
 3. 规则载荷 JSON 增加 `rule_id`；v0.1 只支持 exact/allow，目录规则报 `CAPABILITY_UNSUPPORTED`；完整 Bundle 仍需 scope/checksum 等。
 4. binding generation 由 **C 统一分配、B 携带、A 核验**：`uint64` 从 1 起，重新绑定才递增，A 安装时核对 `binding_id+generation` 与可信登记**完全一致**。
 
+<<<<<<< HEAD
 ### 8.2 map ABI v1.1 修订（2026-12-01，响应 B 对 v1.0 的五点意见）
 
 B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了五点，暂不签收 v1.0。已修订为 v1.1（`map-abi.md`），核心变更：
@@ -110,6 +111,9 @@ B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了�
 待冻结项（§10）：PolicyBundle 完整字段名、checksum 口径、Capabilities/Bindings 样例——需 B 交付后固定。
 
 ### 8.3 Demo 2 遗留问题（未解决，需在 install 落地时规避）
+=======
+### 8.1 Demo 2 遗留问题（未解决，需在 install 落地时规避）
+>>>>>>> 1760aa1485592468ce6aa3ed593b1a4bc356763e
 
 - cgroup 识别逻辑正确（每个 GNOME 终端 = 独立 cgroup scope，验证须同终端）。
 - 但 `char[256]` 作 map key 匹配失败，即使显式清零仍 `no match, allow`。
