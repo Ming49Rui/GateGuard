@@ -1,0 +1,13 @@
+# preflight 真实探测输出（2026-12-01）
+kernel_version=7.0.0-43-generic
+btf=supported
+bpf_lsm=supported
+lsm_list=lockdown,capability,landlock,yama,apparmor,bpf,ima,evm
+cgroup_v2=supported
+CONFIG_BPF_SYSCALL=y
+CONFIG_BPF_JIT=y
+CONFIG_DEBUG_INFO_BTF=y
+CONFIG_BPF_LSM=y
+tool_clang=supported
+tool_bpftool=supported
+unprivileged_bpf_disabled=2

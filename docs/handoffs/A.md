@@ -215,3 +215,51 @@ B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了�
 - `file_open` 只拦"打开时"；已打开 fd（含继承 fd）的写由 `file_permission` 覆盖。
 - 验证方法：进程在 LSM attach **前** open 文件拿 fd → attach → 用旧 fd write。
 - 结果：白名单文件旧 fd 写成功、非白名单文件旧 fd 写被 `deny perm-write` 拦截。
+
+## 13. 接入 B-install-1 接口（2026-12-01）
+
+B 交付三项（PolicyBundle 完整字段 / checksum 口径 / Capabilities+Bindings 样例），A 已按共同格式接入。
+
+### 13.1 已接入
+
+| 项 | 落地 |
+|---|---|
+| 共享模型 | `gateguard.contracts` 采用 B 版本，`Capabilities`/`Bindings`/`PolicyBundle` 可导入 |
+| checksum | 用 B 的 `canonical_bundle_bytes`/`bundle_checksum`；**复现固定向量一致**：1729 字节、SHA-256 `b954730e...`、重建字节与 canonical 文件逐字节相同 |
+| 样例 | `schemas/fixtures/install-v1/` 全套落地；`02_B_策略引擎/validate_install_contract.py` 就位 |
+| 真实 Capabilities | `Guard.capabilities()` 输出 B 格式，全部 supported 项**都带 `evidence/` 证据引用**（Ref 含原字节 sha256） |
+| 真实 Bindings | 由 A 的 Linux 探测（boot_id/inode/dev/cgroup kernfs id）+ C 的登记数据组装 |
+
+### 13.2 按 B 的 R1–R6 修正
+
+| 编号 | B 的意见 | A 的修正 |
+|---|---|---|
+| R1 | install/set_mode 的成功状态必须来自后端 | 拆成 `prepare_install()`（纯校验，`installed=False`）+ `install()`（调 C 加载器，解析 `RECEIPT` 行，只有后端确认才 `installed=True`）；非 Linux 报 `platform_unsupported`；`set_mode` 后端未实现则**明确报错**，不由字符串推出 `enforced=true` |
+| R2 | 接入共享模型/checksum/当前绑定/正确 CAS | 用 `checked("PolicyBundle"/"Bindings"/"Capabilities")`；校验 checksum 与 bundle_id；核对 capability_id/boot_id/binding_id+generation；CAS 比较**当前已安装旧版本**而非新 bundle 版本；拒绝 fixture；uint64 范围检查 |
+| R3 | 路径拼接与四资源 scope 不能降级 | 路径由 Bindings 的 `root_relative_path` 拼接（`config/device.json`）；`gg_scope` 改存资源根绝对路径，内核前缀匹配；rules 的 `resource_hash` 用解析出的真实值；**路径完整字节比较** |
+| R4 | read=0 不能只存在于枚举 | `file_open` 按 `O_ACCMODE` 判定读/写；`file_permission` 按 `MAY_READ`/`MAY_WRITE` 判定；`gg_inode` 用动作位图；**read 已实测并标 supported** |
+| R5 | C 传输不能缩窄/丢项/跳失败 | `generation` 全程 `uint64` 且拒绝 0/溢出；上限提升到 4096 并**超限拒绝**；RULE 必须 5 字段否则整包拒绝；超长路径拒绝（不截断）；所有 `update_elem` 检查返回值；stat 失败终止准备 |
+| R6 | Collector 不得新增 Event 顶层字段 | 移除顶层 `access_intent`，改为内部 `_stats.last_intent`；**emit 的 Event 已通过 B 的模型校验** |
+
+### 13.3 端到端实测（B 样例语义，四资源目录）
+
+证据：`evidence/b-install-1-e2e.txt`
+
+```
+install 回执: installed=true, map_abi_version=1, generation=1, checksum_verified=true, runtime_verified=true
+
+✅ 读 config/device.json（有 read 规则）      rc=0
+✅ 写 config/device.json（无 write 规则）     rc=1
+✅ 写 logs/collector.log（有 write 规则）     rc=0
+✅ 读 reports/report.csv（受保护但无 allow）  rc=1
+✅ 读 /etc/hostname（scope 外系统文件）        rc=0
+```
+
+### 13.4 仍未完成（如实记录）
+
+1. **`install_epoch` 未实现**：B 要求安装代次与 C 的 binding_generation 分开管理。当前只做槽位切换，没有独立安装代次计数。
+2. **同一活跃实例的连续 policy 更新入口缺失**：`install()` 每次新建 skeleton；尚不支持在已驻留实例上热更新（需 daemon 化）。
+3. **`set_mode` 后端未实现**：明确报 `GuardError`，未提供 learning/permissive 切换。
+4. **跨挂载点 / bind mount / O_TMPFILE** 未测。
+5. **`gg_inode` 未随代次切换**：它是独立全局表，换代会保留旧条目（需与代次绑定）。
+6. **partial write failure 中途回滚** 未测（仅测了"未提交不切换"）。

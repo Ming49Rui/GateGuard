@@ -249,3 +249,71 @@ def fnv1a32(s: str) -> int:
 3. **`file_open` 用 `f_flags & O_ACCMODE`**：该 hook 中 `f_mode` 可能未初始化，ABI 使用者须注意。
 4. **`file_permission` 无法用 `bpf_d_path`**：该 hook 用 inode+dev 标识文件（`gg_inode` 表），是 `file_open` 的补充，用于覆盖已打开/继承 fd 的写。
 5. **读写分离口径**：`file_open` 按 `O_WRONLY/O_RDWR` 判写；`file_permission` 按 `MAY_WRITE|MAY_APPEND` 判写。两者都对同一份 `gg_rules` 的 action=1 记录生效。
+
+## 13. v1.2 实际实现（响应 B-install-1 核对记录，2026-12-01）
+
+本节描述**代码已落地的布局**，取代 §2/§7 中旧的 `gg_genmap` 单槽四表描述。B 已确认旧方案不可实现（`HASH_OF_MAPS` 一个 value 只能引用一张同布局内层 map，不能是四张异构 map 的 FD 数组）。
+
+### 13.1 实际 map 布局
+
+| map | 类型 | 说明 |
+|---|---|---|
+| `gen_target` | `ARRAY_OF_MAPS`（2 槽） | 每槽引用一张 target 内层 hash |
+| `gen_meta` | `ARRAY_OF_MAPS`（2 槽） | 每槽引用一张 meta 内层 hash |
+| `gen_scope` | `ARRAY_OF_MAPS`（2 槽） | 每槽引用一张 scope 内层 hash |
+| `gen_rules` | `ARRAY_OF_MAPS`（2 槽） | 每槽引用一张 rules 内层 hash |
+| `gg_active` | `ARRAY`（1 项，u32） | 当前活跃代槽位（0/1），**切换唯一入口** |
+| `gg_inode` | `HASH` | 受保护文件的对象白名单（inode+dev → 动作位图），服务于 `file_permission` |
+
+内层 map 模板用**字节数组视图**（`__u8[4]`/`__u8[8]`/`__u8[16]`/`__u8[56]`/`__u8[208]`/`__u8[260]`）声明，规避 bpftool 对跨内联 BTF 命名结构体引用的限制（`can't determine value size`）。
+
+### 13.2 原子切换（实现已验证）
+
+- 切换 = 一次 `update gg_active` 写 0 或 1。内核每次裁决先读 `gg_active` 取 slot，再用同一 slot 去四张 `gen_*` 取内层表 → **四表必然同代**。
+- 实测（`evidence/atomic-install.txt`，13 项 PASS）：初次安装、连续更新到另一槽、切回、旧代完整保留、失败不切换。
+- **未实现**：B 要求的 `install_epoch`（安装代次）与 C 的 `binding_generation` 分离。当前版本只切换槽位，未引入独立的安装代次计数器；同一实例连续更新的完整回滚语义仍需补测。
+
+### 13.3 资源根的内核表示（B 要求第一件事）
+
+- `gg_scope` 的 value 不再是 `u32`，而是：
+
+```c
+struct gg_scope_key { __u32 idx; __u32 reserved; };     /* 序号 0..7 */
+struct gg_scope_val {
+    __u32 resource_hash;    /* fnv1a32(resource_id) */
+    __u32 root_len;
+    char  root_path[200];   /* 资源根绝对路径，如 /srv/live/config */
+};
+```
+
+- 内核用 `resolve_resource()` 遍历最多 8 个资源根做**前缀匹配**（要求下一字符是 `/` 或结束，避免 `config` 误匹配 `configX`），命中后得到 `resource_hash` 再查 rules。
+- 因此 **config/telemetry/logs/reports 四个资源根分别生效**，reports 无 allow 规则仍受保护，scope 外系统文件不受影响。
+
+### 13.4 路径 hash 命中后的完整比较（B 要求第二件事）
+
+- `gg_rule_val.relative_path` 存**绝对路径**（安装时校验 ≤239 UTF-8 字节，超长拒绝安装）。
+- 内核命中 allow 后：先比较 `path_len == plen`，再**从头逐字节比较**全部字节；完全一致才放行，否则视为 hash 碰撞并在 scope 内拒绝。
+- 改为从头比较是为了避免 verifier 拒绝变量偏移的栈索引（实测 `invalid variable-offset read from stack`）；尾部对齐方案因变量索引不可行。
+
+### 13.5 单目标 subject_hash 占位（重要约束）
+
+- 首版单服务单目标：subject 由 cgroup 唯一确定。内核态查询 `gg_rules`/`gg_scope` 时 `subject_hash` 固定为 0。
+- **安装时必须同样写 0**，否则规则查不到导致静默全放行。真实 `subject_id` 的 hash 保留在 Bundle 与审计记录中。
+- 多 subject 需扩展 ABI 版本（新增 subject_hash 的来源，例如按 cgroup → subject 映射表）。
+
+### 13.6 布局断言（B 复算值，已在代码中固定）
+
+| 结构 | sizeof | 对齐 | 偏移 |
+|---|---|---|---|
+| `gg_meta` | 56 | 8 | 0/4/8/16/20/24（`reserved0` 显式填充） |
+| `gg_rule_key` | 16 | 4 | 0/4/8/12 |
+| `gg_rule_val` | 260 | 4 | 0/4/8/12/16/17/18，末尾 2 字节填充 |
+| `gg_scope_key` | 8 | 4 | 0/4 |
+| `gg_scope_val` | 208 | 4 | 0/4/8 |
+| `gg_inode_key` | 16 | 8 | 0/8 |
+
+### 13.7 read / write 双向
+
+- `file_open`：`f_flags & O_ACCMODE` 判定（`O_WRONLY/O_RDWR` → write，`O_RDONLY` → read；**不用 `f_mode`**，该 hook 中未初始化）。
+- `file_permission`：`MAY_WRITE|MAY_APPEND` → write，`MAY_READ` → read；用 `gg_inode` 的动作位图（bit0=read, bit1=write）判定。
+- `gg_inode` 由安装时**登记所有受保护文件**（含无 allow 规则的）生成；**未登记的文件视为系统文件放行**，避免误拦 `cat`/`ls` 等。

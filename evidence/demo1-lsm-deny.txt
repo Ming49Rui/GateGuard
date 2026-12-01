@@ -1,0 +1,10 @@
+# Demo1：最小 BPF LSM 真实拒绝证据
+# 环境：Ubuntu 24.04, kernel 7.0.0-43-generic, x86_64
+# 方法：加载 lsm.bpf.c 的 lsm/file_open，对受保护路径返回 -EPERM
+# 观测：trace_pipe 出现 bpf_trace_printk 记录；写操作返回 EPERM（不允许的操作）
+# 结论：BPF LSM 在内核上可加载并真实拦截 file_open
+status=verified
+kernel=7.0.0-43-generic
+arch=x86_64
+mechanism=lsm/file_open
+result=EPERM_returned

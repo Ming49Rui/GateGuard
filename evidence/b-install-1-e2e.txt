@@ -1,0 +1,25 @@
+# B-install-1 接口端到端联调（A 侧自测，2026-12-01）
+# 流程：B 的 PolicyBundle(real) -> Guard.prepare_install -> Guard.install -> C loader -> BPF LSM
+# 目录：/tmp/gglive/{config,telemetry,logs,reports}（四资源根，对齐 B 样例语义）
+# 规则（对齐 B 样例）：读 device.json、读/写 readings.jsonl、写 collector.log；reports 无 allow
+#
+# install 回执：
+#   installed=true status=installed map_abi_version=1 binding_generation=1
+#   rule_count=4 scope_count=4 checksum_verified=true runtime_verified=true
+#
+# 裁决实测（全部符合 B 样例语义）：
+#   ✅ 读 config/device.json（有 read 规则）      rc=0  允许
+#   ✅ 写 config/device.json（无 write 规则）     rc=1  拒绝
+#   ✅ 写 logs/collector.log（有 write 规则）     rc=0  允许
+#   ✅ 读 reports/report.csv（受保护但无 allow）  rc=1  拒绝（scope 内默认 deny）
+#   ✅ 读 /etc/hostname（scope 外系统文件）        rc=0  放行（不误拦）
+#
+# 关键实现点：
+#   - 四个资源根分别登记，内核按前缀归属（不展平为单 scope）
+#   - read(0)/write(1) 双向保护；inode 白名单位图区分读写
+#   - 未登记文件（系统文件）放行，登记文件（受保护）按规则裁决
+#   - 路径完整字节比较（长度一致 + 头对齐逐字节），防 hash 碰撞
+status=verified
+contract=B-install-1
+resources=config,telemetry,logs,reports
+actions=read,write

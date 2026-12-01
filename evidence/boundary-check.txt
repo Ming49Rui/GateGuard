@@ -1,0 +1,14 @@
+# 阶段 5 边界核对：六种绕过手法实测
+# 手法 -> 结果（target.txt 内容是否被改写）
+#   1 普通写           -> 阻断（rc=1，内容未变）
+#   2 O_TRUNC 截断     -> 阻断
+#   3 软链接写         -> 阻断
+#   4 硬链接写         -> 阻断
+#   5 mmap 写          -> 阻断
+#   6 rename 覆盖      -> 阻断
+#   对照 写白名单文件  -> 允许（rc=0）
+# 继承 fd（file_open 拦不住）：
+#   进程 attach 前 open 拿 fd -> attach 后旧 fd 写
+#   白名单文件 -> 允许；非白名单 -> deny perm-write 拦截
+status=verified
+unverified=O_TMPFILE, bind-mount-across, inherited-fd-in-bundle-path

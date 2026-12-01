@@ -1,0 +1,21 @@
+# atomic_install 实测：同一实例连续更新 / 切回 / 失败保持旧代
+# 程序：src/gateguard/bpf/atomic_switch_test.c（不 attach LSM，只验证 map 层切换）
+# 实测输出（全部 PASS，failed_checks=0）：
+#   PASS 填充槽 0（代 A）
+#   PASS 激活槽 0
+#   PASS active == 0
+#   PASS 槽0 规则含 a.txt
+#   PASS 填充槽 1（代 B）
+#   PASS 切换到槽 1
+#   PASS active == 1
+#   PASS 槽1 规则含 b.txt
+#   PASS 槽1 规则不含 a.txt
+#   PASS 槽0 仍含 a.txt（旧代完整）
+#   PASS 切回槽 0
+#   PASS active == 0（切回成功）
+#   PASS 失败/未提交时 active 不变
+#   RECEIPT status=installed map_abi_version=1 generations_tested=3 failed_checks=0
+status=verified
+scheme=4x ARRAY_OF_MAPS (2 slots) + gg_active pointer
+covered=initial_install,continuous_update,switch_back,no_switch_on_failure
+unverified=partial_write_failure_midway,binding_generation_change

@@ -1,0 +1,93 @@
+{
+  "backend": "bpf_lsm",
+  "binding_generation": 1,
+  "binding_id": "fixture:bindings:1",
+  "bindings_ref": {
+    "id": "fixture:bindings:1",
+    "path": "bindings.json",
+    "sha256": "bf587300247429702e18fa173426652cfa91548f5585465250bfc59939c5a8fa",
+    "version": "1"
+  },
+  "bundle_id": "bundle:sha256:b954730e8772b6df8baf98d88ade8126d90d0876b4cdb324c247d53843e008f2",
+  "capabilities_ref": {
+    "id": "fixture:capabilities:1",
+    "path": "capabilities.json",
+    "sha256": "3f2ba48bb28a71f43fde20275d988f36d83d68e53d5cf154964f6d9e9016b340",
+    "version": "B-install-1"
+  },
+  "capability_id": "fixture:capabilities:1",
+  "checksum": {
+    "algorithm": "sha256",
+    "canonicalization": "gateguard-json-v1",
+    "value": "b954730e8772b6df8baf98d88ade8126d90d0876b4cdb324c247d53843e008f2"
+  },
+  "contract_version": "B-install-1",
+  "diagnostics": [
+    {
+      "code": "FIXTURE_ONLY",
+      "message": "仅验证交换格式；不代表可安装策略。",
+      "rule_id": null,
+      "severity": "warning"
+    }
+  ],
+  "evidence_kind": "fixture",
+  "instance_id": "fixture-collector-1",
+  "map_abi_version": 1,
+  "policy_version": "profile:0cb4e37b755eb44961a3",
+  "profile_ref": {
+    "id": "profile:0cb4e37b755eb44961a3",
+    "path": "profile.json",
+    "sha256": "790f0ed70f8841ab2abdc1aa2b93359ddd52f70e21b12396d7224f42d487876b",
+    "version": "profile:0cb4e37b755eb44961a3"
+  },
+  "rules": [
+    {
+      "action": 0,
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "rule_id": "exact:fixture:config",
+      "subject_id": "collector"
+    },
+    {
+      "action": 0,
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "rule_id": "exact:fixture:telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "action": 1,
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "rule_id": "exact:fixture:telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "action": 1,
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "rule_id": "exact:fixture:logs",
+      "subject_id": "collector"
+    }
+  ],
+  "schema_version": "3.1",
+  "scope": [
+    {
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "service_id": "collector"
+}

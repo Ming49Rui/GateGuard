@@ -1,0 +1,116 @@
+{
+  "approval": {
+    "reviewed_at": null,
+    "reviewer": null,
+    "status": "pending"
+  },
+  "backend_requirements": {
+    "backend": "offline",
+    "fixture_only": true
+  },
+  "profile_id": "profile:0cb4e37b755eb44961a3",
+  "rules": [
+    {
+      "actions": [
+        "read"
+      ],
+      "effect": "allow",
+      "resource": {
+        "logical_root": "config",
+        "match": "exact",
+        "max_depth": 0,
+        "recursive": false,
+        "relative_path": "device.json",
+        "resource_id": "config"
+      },
+      "review_status": "pending",
+      "rule_id": "exact:fixture:config",
+      "sources": [
+        {
+          "kind": "handwritten_contract_fixture"
+        }
+      ],
+      "subject_id": "collector",
+      "support_count": 1,
+      "validation": {
+        "fixture_only": true,
+        "linux_tested": false
+      }
+    },
+    {
+      "actions": [
+        "read",
+        "write"
+      ],
+      "effect": "allow",
+      "resource": {
+        "logical_root": "telemetry",
+        "match": "exact",
+        "max_depth": 0,
+        "recursive": false,
+        "relative_path": "readings.jsonl",
+        "resource_id": "telemetry"
+      },
+      "review_status": "pending",
+      "rule_id": "exact:fixture:telemetry",
+      "sources": [
+        {
+          "kind": "handwritten_contract_fixture"
+        }
+      ],
+      "subject_id": "collector",
+      "support_count": 1,
+      "validation": {
+        "fixture_only": true,
+        "linux_tested": false
+      }
+    },
+    {
+      "actions": [
+        "write"
+      ],
+      "effect": "allow",
+      "resource": {
+        "logical_root": "logs",
+        "match": "exact",
+        "max_depth": 0,
+        "recursive": false,
+        "relative_path": "collector.log",
+        "resource_id": "logs"
+      },
+      "review_status": "pending",
+      "rule_id": "exact:fixture:logs",
+      "sources": [
+        {
+          "kind": "handwritten_contract_fixture"
+        }
+      ],
+      "subject_id": "collector",
+      "support_count": 1,
+      "validation": {
+        "fixture_only": true,
+        "linux_tested": false
+      }
+    }
+  ],
+  "schema_version": "3.1",
+  "scope": {
+    "actions": [
+      "read",
+      "write"
+    ],
+    "resources": [
+      "config",
+      "telemetry",
+      "logs",
+      "reports"
+    ],
+    "subjects": [
+      "collector"
+    ]
+  },
+  "service_id": "collector",
+  "status": "candidate",
+  "validation_report": null,
+  "version": "profile:0cb4e37b755eb44961a3"
+}

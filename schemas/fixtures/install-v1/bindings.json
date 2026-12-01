@@ -1,0 +1,137 @@
+{
+  "binding_id": "fixture:bindings:1",
+  "contract_version": "B-install-1",
+  "evidence_kind": "fixture",
+  "evidence_refs": [],
+  "generation": 1,
+  "host_boot_id": "fixture-boot",
+  "mount": {
+    "btrfs_subvol_id": 256,
+    "device_major": 0,
+    "device_minor": 42,
+    "fs_type": "btrfs",
+    "live_root": "/srv/gateguard/live",
+    "mount_id": 101
+  },
+  "registered_at": "2026-12-01T00:00:00Z",
+  "registrar_id": "fixture-C-registrar",
+  "resource_catalog_ref": {
+    "id": "resources-collector",
+    "path": "specs/resource_catalog.json",
+    "sha256": "5b49000abaf207555ff85c00af34d84236d21d215cd65884b1e39281648ac850",
+    "version": "2"
+  },
+  "resources": [
+    {
+      "files": [
+        {
+          "object": {
+            "device_major": 0,
+            "device_minor": 42,
+            "inode": 400,
+            "mount_id": 101
+          },
+          "relative_path": "device.json"
+        }
+      ],
+      "object": {
+        "device_major": 0,
+        "device_minor": 42,
+        "inode": 300,
+        "mount_id": 101
+      },
+      "resource_id": "config",
+      "root_relative_path": "config"
+    },
+    {
+      "files": [
+        {
+          "object": {
+            "device_major": 0,
+            "device_minor": 42,
+            "inode": 401,
+            "mount_id": 101
+          },
+          "relative_path": "readings.jsonl"
+        }
+      ],
+      "object": {
+        "device_major": 0,
+        "device_minor": 42,
+        "inode": 301,
+        "mount_id": 101
+      },
+      "resource_id": "telemetry",
+      "root_relative_path": "telemetry"
+    },
+    {
+      "files": [
+        {
+          "object": {
+            "device_major": 0,
+            "device_minor": 42,
+            "inode": 402,
+            "mount_id": 101
+          },
+          "relative_path": "collector.log"
+        }
+      ],
+      "object": {
+        "device_major": 0,
+        "device_minor": 42,
+        "inode": 302,
+        "mount_id": 101
+      },
+      "resource_id": "logs",
+      "root_relative_path": "logs"
+    },
+    {
+      "files": [
+        {
+          "object": {
+            "device_major": 0,
+            "device_minor": 42,
+            "inode": 403,
+            "mount_id": 101
+          },
+          "relative_path": "report.csv"
+        }
+      ],
+      "object": {
+        "device_major": 0,
+        "device_minor": 42,
+        "inode": 303,
+        "mount_id": 101
+      },
+      "resource_id": "reports",
+      "root_relative_path": "reports"
+    }
+  ],
+  "schema_version": "3.1",
+  "subject_catalog_ref": {
+    "id": "subjects-collector",
+    "path": "specs/subject_catalog.json",
+    "sha256": "0c4a5a0e255a7ea480737c775836cca57a35b2a3efd24d66579e07f74bfa68d8",
+    "version": "2"
+  },
+  "subjects": [
+    {
+      "cgroup_id": 10001,
+      "instance_id": "fixture-collector-1",
+      "service_id": "collector",
+      "subject_id": "collector"
+    }
+  ],
+  "target": {
+    "cgroup_id": 10001,
+    "cgroup_path": "/gateguard/fixture-collector-1",
+    "instance_id": "fixture-collector-1",
+    "launch_info": {
+      "evidence_kind": "fixture",
+      "launcher": "fixture-launcher",
+      "live_root": "/srv/gateguard/live"
+    },
+    "pid": null,
+    "service_id": "collector"
+  }
+}

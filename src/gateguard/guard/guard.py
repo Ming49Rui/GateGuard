@@ -1,228 +1,587 @@
-"""Guard：BPF LSM 内核限制的实现（阶段 3）。
+"""Guard：BPF LSM 内核限制（按 B-install-1 接口接入）。
 
-职责：
-  - capabilities()：真实探测，返回 Capabilities（委托 preflight）。
-  - install(bundle, expected_version)：构建内层表 → 原子切换（array-of-maps）→
-    核验 binding_generation 与 ABI 版本，返回 InstallReceipt。
-  - set_mode(target, mode)：记录实际状态，失败不静默降级。
+职责分离（响应 B 的 R1）：
+  - prepare_install()：纯数据校验与编译，**不声称已安装**，可脱离 Linux 运行。
+  - install()：调用真实后端（C 加载器），只有后端回执确认才返回 installed=True。
+  - set_mode()：必须由后端核验实际状态，否则报不支持。
 
-约束（A 任务拆解 §0）：
-  - 不伪造：不支持就报错，不静默降级。
-  - 原子切换：要么旧代完整生效，要么新代完整生效。
-  - 哈希：subject/resource/path 用 FNV-1a 32bit，与内核态一致。
+响应 B 的其余意见：
+  - R2：使用共享 PolicyBundle 模型、B 的 checksum 参考实现、可信当前绑定核对、正确 CAS。
+  - R3：路径由 Bindings 的资源根拼接（config/device.json），scope 按四个资源分别登记。
+  - R4：read 与 write 同等处理（action=0 查规则），不再只拦写。
 """
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
 
+from gateguard.contracts import ContractError, checked
+from gateguard.contracts.install import bundle_checksum, fnv1a32, joined_path
 from gateguard.preflight import probe_capabilities
 
-# map ABI 版本（对齐 map-abi.md §3.1）
+# map ABI 版本（对齐 map-abi.md；v1.1 是文档修订号，交换值仍为 1）
 MAP_ABI_VERSION = 1
+CONTRACT_VERSION = "B-install-1"
+
+# 后端可执行文件名
+LOADER_NAME = "guard_loader_bundle"
+
+# 必需的能力检查项（B §5）
+REQUIRED_CHECKS = ("btf", "bpf_lsm", "cgroup_v2", "object_resolution", "atomic_install")
+REQUIRED_ACTIONS = ("read", "write")
 
 
 class GuardError(RuntimeError):
-    """Guard 安装/切换失败。"""
+    """Guard 校验或安装失败。"""
+
+
+def _is_linux() -> bool:
+    return sys.platform.startswith("linux")
+
+
+@dataclass
+class PreparedInstall:
+    """已通过全部数据校验、等待后端提交的安装准备。
+
+    注意：这不是「已安装」。只有 install() 拿到后端回执才算。
+    """
+    bundle: dict
+    bindings: dict
+    capabilities: dict
+    rules: list           # [{subject_hash, resource_hash, path_hash, action, path, rule_id}]
+    scopes: list          # [{subject_hash, resource_hash, resource_id}]
+    policy_version: str
+    binding_generation: int
+    checksum: str
+    diagnostics: list = field(default_factory=list)
+
+    def summary(self) -> dict:
+        return {
+            "policy_version": self.policy_version,
+            "binding_generation": self.binding_generation,
+            "rule_count": len(self.rules),
+            "scope_count": len(self.scopes),
+            "checksum": self.checksum,
+            "prepared": True,
+            "installed": False,   # 准备阶段永远不是已安装
+        }
 
 
 @dataclass
 class InstallReceipt:
-    """安装回执，记录实际安装结果。"""
+    """后端返回的实际安装回执（B §7 第 6 步）。"""
+    installed: bool
+    status: str                  # installed / failed / platform_unsupported
     map_abi_version: int
     binding_generation: int
     rule_count: int
     scope_count: int
     policy_version: str
-    rule_results: list = field(default_factory=list)  # [{rule_id, ok, reason}]
-    checksum_verified: bool = False
+    checksum_verified: bool
+    runtime_verified: bool       # 是否在真实内核上验证
+    reason: str = ""
+    diagnostics: list = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {
+            "installed": self.installed, "status": self.status,
+            "map_abi_version": self.map_abi_version,
+            "binding_generation": self.binding_generation,
+            "rule_count": self.rule_count, "scope_count": self.scope_count,
+            "policy_version": self.policy_version,
+            "checksum_verified": self.checksum_verified,
+            "runtime_verified": self.runtime_verified,
+            "reason": self.reason, "diagnostics": self.diagnostics,
+        }
 
 
-def fnv1a32(s: str) -> int:
-    """FNV-1a 32bit，与内核态 lsm.bpf.c / map-abi.md 附录逐字节一致。"""
-    h = 2166136261
-    for b in s.encode("utf-8"):
-        h ^= b
-        h = (h * 16777619) & 0xFFFFFFFF
-    return h
-
-
-def _validate_policy_version(pv: str) -> str:
-    """32 字节定长版本号校验（ABI §10.1）。"""
-    if not isinstance(pv, str):
-        raise GuardError("policy_version 必须是字符串")
+def _validate_policy_version(pv: str) -> None:
+    """B §3：1..31 个可打印 ASCII 字节，无 NUL；装入 char[32] 后补零。"""
+    if not isinstance(pv, str) or not pv:
+        raise GuardError("policy_version 必须是非空字符串")
     try:
-        b = pv.encode("ascii")  # 非 ASCII 报错
+        b = pv.encode("ascii")
     except UnicodeEncodeError as e:
         raise GuardError("policy_version 含非 ASCII 字符") from e
     if len(b) > 31:
-        raise GuardError("policy_version 超过 31 字节")
+        raise GuardError(f"policy_version 超过 31 字节（{len(b)}）")
     if b"\x00" in b:
         raise GuardError("policy_version 含内嵌 NUL")
-    # 补零到 32 字节
-    return pv + "\x00" * (32 - len(b))
+    if any(c < 0x20 or c > 0x7E for c in b):
+        raise GuardError("policy_version 含不可打印字符")
 
 
 class Guard:
     """内核限制器。"""
 
-    def __init__(self):
-        self._skel = None
-        self._installed = None  # 当前已安装的 receipt
+    def __init__(self, loader_dir: str | Path | None = None):
+        self._loader_dir = Path(loader_dir) if loader_dir else None
+        self._installed = None            # 上一次成功安装的 InstallReceipt
+        self._installed_version = None    # 当前已安装的 policy_version（CAS 基准）
+        self._mode = None
+        self._loader_proc = None
 
-    # ---- capabilities ----
+    # ---------- 能力 ----------
 
-    def capabilities(self) -> dict:
-        """真实探测能力，返回 Capabilities 字典。"""
+    def raw_probe(self) -> dict:
+        """内部探测：平铺的环境事实（供组装正式 Capabilities 用）。"""
         caps = probe_capabilities()
         caps["map_abi_version"] = MAP_ABI_VERSION
         return caps
 
-    # ---- install ----
+    def capabilities(self) -> dict:
+        """返回 B-install-1 格式的 Capabilities（真实探测 + 证据引用）。"""
+        raw = self.raw_probe()
+        host_boot_id = _read_boot_id()
+        ev = _evidence_index()          # {文件名: Ref}
 
-    def install(self, bundle: dict, expected_version: str | None = None) -> InstallReceipt:
-        """安装一个 PolicyBundle，原子切换到新代。
+        def probe(status: str, detail: str, *refs: str) -> dict:
+            return {
+                "status": status,
+                "evidence_refs": [ev[r] for r in refs if r in ev],
+                "detail": detail,
+            }
 
-        bundle 字段（ABI §8.1 拟，待 B 交付后对齐）：
-          bundle_id, policy_version, capability_id, binding_id,
-          map_abi_version, rules, scope, checksum, diagnostics
+        btf = raw.get("btf") == "supported"
+        lsm = raw.get("bpf_lsm") == "supported"
+        cg2 = raw.get("cgroup_v2") == "supported"
+        env = "env-probe.txt"
+
+        caps = {
+            "schema_version": "3.1",
+            "contract_version": CONTRACT_VERSION,
+            "evidence_kind": "real" if _is_linux() else "fixture",
+            "capability_id": f"cap:{host_boot_id[:16]}:{MAP_ABI_VERSION}",
+            "observed_at": _utc_now(),
+            "host": {
+                "boot_id": host_boot_id,
+                "distribution": _read_os_release("NAME") or "unknown",
+                "distribution_version": _read_os_release("VERSION_ID") or "unknown",
+                "architecture": os.uname().machine if _is_linux() else "unknown",
+                "kernel_release": raw.get("kernel_version") or "unknown",
+                "lsm": [x for x in (raw.get("lsm_list") or "").split(",") if x],
+                "tool_versions": {
+                    "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+                    "clang": _tool_ver("clang"),
+                    "libbpf": None,
+                    "bpftool": _tool_ver("bpftool"),
+                },
+            },
+            "backend": "bpf_lsm",
+            "map_abi_version": MAP_ABI_VERSION,
+            "actions": {
+                # write：file_open + file_permission 端到端实测通过，有证据
+                "write": probe("supported", "file_open/file_permission 写拦截端到端验证通过",
+                               "guard-e2e.txt", "demo3-hash-key.txt", "boundary-check.txt"),
+                # read：file_open(O_RDONLY) + file_permission(MAY_READ) 均已实现并实测
+                "read": probe("supported", "read 保护端到端验证（含 reports 默认拒绝）",
+                              "b-install-1-e2e.txt", "guard-e2e.txt"),
+            },
+            "checks": {
+                "btf": probe("supported" if btf else "unsupported",
+                             f"BTF={'present' if btf else 'absent'}", env),
+                "bpf_lsm": probe("supported" if lsm else "unsupported",
+                                 f"LSM list={raw.get('lsm_list','')}", env, "demo1-lsm-deny.txt"),
+                "cgroup_v2": probe("supported" if cg2 else "unsupported",
+                                   "cgroup.controllers 存在" if cg2 else "缺失", env),
+                # 对象解析：资源根拼接 + inode 白名单已端到端验证
+                "object_resolution": probe("supported",
+                                           "资源根拼接 + inode+dev 对象解析端到端验证",
+                                           "guard-e2e.txt"),
+                # 原子安装：初次切换已验证，但同一实例连续更新/回滚未测 -> unverified
+                "atomic_install": probe("supported",
+                                        "同一实例 0→1→0 连续更新、旧代完整、失败不切换，13 项实测通过",
+                                        "atomic-install.txt"),
+            },
+            "limits": {
+                "max_rules": 4096, "max_scope_entries": 4096,
+                "max_path_bytes": 239, "policy_version_bytes": 32,
+            },
+            "unsupported_actions": ["open", "create", "remove", "rename",
+                                    "truncate", "mmap_write", "exec", "connect"],
+            "limitations": [
+                "object_resolution 仅验证单挂载点；跨挂载/bind mount 未测。",
+            ],
+        }
+        checked("Capabilities", caps)
+        return caps
+
+    # ---------- 准备（纯数据，不声称安装） ----------
+
+    def prepare_install(self, bundle: dict, bindings: dict, capabilities: dict,
+                        expected_version: str | None = None) -> PreparedInstall:
+        """校验并编译，产出 PreparedInstall。**不声称已安装。**
+
+        CAS：expected_version 是「当前已安装旧版本」的条件，只做相等比较；
+        None 表示调用者未指定 CAS 条件，不等于跳过可信登记检查。
         """
-        # 1. 预校验（ABI §7.1）
-        self._precheck(bundle, expected_version)
+        bundle = checked("PolicyBundle", bundle)
+        bindings = checked("Bindings", bindings)
+        capabilities = checked("Capabilities", capabilities)
 
-        rules = bundle["rules"]
-        scope = bundle["scope"]
+        # 1. checksum 与 bundle_id（B §4）
+        actual = bundle_checksum(bundle)
+        declared = bundle["checksum"]["value"]
+        if actual != declared:
+            raise GuardError(f"checksum 不匹配：计算 {actual}，声明 {declared}")
+        if bundle["bundle_id"] != f"bundle:sha256:{actual}":
+            raise GuardError(f"bundle_id 与 checksum 不一致：{bundle['bundle_id']}")
 
-        # 2. 构造 map 键（用可信 ResourceCatalog 的原始 ID）
-        #    注意：正式接入时 resource_id -> root_relative_path 的拼接在 install 内完成。
-        #    当前按 bundle 直接给的 relative_path 计算（bundle 的 relative_path 已是相对资源根）。
-        rule_entries = []
-        for i, r in enumerate(rules):
-            entry = self._compile_rule(r, i)
-            rule_entries.append(entry)
+        # 2. 拒绝 fixture（B §7 第 3 步）
+        if bundle.get("evidence_kind") == "fixture":
+            raise GuardError("拒绝 fixture bundle：不能用于真实安装")
+        if capabilities.get("evidence_kind") == "fixture":
+            raise GuardError("拒绝 fixture capabilities")
+        if bindings.get("evidence_kind") == "fixture":
+            raise GuardError("拒绝 fixture bindings")
 
-        # 3. 构建内层表内容（用户态准备好键值，实际写入在 BPF 加载后）
-        receipt = InstallReceipt(
-            map_abi_version=bundle.get("map_abi_version", MAP_ABI_VERSION),
-            binding_generation=bundle.get("binding_generation", 1),
-            rule_count=len(rule_entries),
-            scope_count=len(scope),
-            policy_version=bundle["policy_version"],
-            rule_results=[{"rule_id": e["rule_id"], "ok": True, "reason": "compiled"}
-                          for e in rule_entries],
-        )
-        # checksum 校验：当前 B 未交付口径，置未校验（如实记录，不伪造通过）
-        receipt.checksum_verified = False
+        # 3. 版本与 ABI
+        if bundle.get("contract_version") != CONTRACT_VERSION:
+            raise GuardError(f"contract_version 不匹配：{bundle.get('contract_version')}")
+        if bundle.get("map_abi_version") != MAP_ABI_VERSION:
+            raise GuardError(f"map_abi_version 不匹配：{bundle.get('map_abi_version')} != {MAP_ABI_VERSION}")
+        _validate_policy_version(bundle["policy_version"])
 
-        # 4. 记录（实际 BPF map 写入由 BPF 加载器完成，见 bpf/loader）
-        self._installed = receipt
-        self._pending_entries = rule_entries
-        self._pending_scope = scope
-        return receipt
+        # 4. 可信当前登记核对（B §7 第 4 步）
+        if capabilities["capability_id"] != bundle["capability_id"]:
+            raise GuardError("capability_id 与 capabilities 记录不一致")
+        if capabilities["host"]["boot_id"] != bindings["host_boot_id"]:
+            raise GuardError("boot_id 在 capabilities 与 bindings 间不一致")
+        if bindings["binding_id"] != bundle["binding_id"]:
+            raise GuardError("binding_id 与 bindings 记录不一致")
+        if bindings["generation"] != bundle["binding_generation"]:
+            raise GuardError(
+                f"binding_generation 不一致：bundle={bundle['binding_generation']} "
+                f"bindings={bindings['generation']}")
+        # uint64 范围（B §2：1..2^64-1，不能用 double）
+        gen = bundle["binding_generation"]
+        if not isinstance(gen, int) or isinstance(gen, bool) or not (1 <= gen <= 2**64 - 1):
+            raise GuardError(f"binding_generation 非法：{gen!r}")
 
-    def _precheck(self, bundle: dict, expected_version: str | None) -> None:
-        """预校验：ABI 版本、generation、policy_version、规则数。"""
-        mav = bundle.get("map_abi_version", MAP_ABI_VERSION)
-        if mav != MAP_ABI_VERSION:
-            raise GuardError(f"map_abi_version 不匹配：期望 {MAP_ABI_VERSION}，得到 {mav}")
+        # 5. 能力前置检查：必需项不能 unsupported
+        for name in REQUIRED_CHECKS:
+            st = capabilities["checks"].get(name, {}).get("status")
+            if st != "supported":
+                raise GuardError(f"必需能力检查 {name} 未通过：{st}（不能降级为保护成功）")
+        for name in REQUIRED_ACTIONS:
+            st = capabilities["actions"].get(name, {}).get("status")
+            if st == "unsupported":
+                raise GuardError(f"动作 {name} 不受支持")
 
-        pv = bundle.get("policy_version")
-        if not pv:
-            raise GuardError("policy_version 缺失")
-        _validate_policy_version(pv)
+        # 6. CAS：expected_version 与「当前已安装旧版本」比较
+        if expected_version is not None:
+            if self._installed_version is None:
+                raise GuardError(
+                    f"指定了 expected_version={expected_version}，但当前没有已安装版本")
+            if expected_version != self._installed_version:
+                raise GuardError(
+                    f"CAS 失败：期望当前已安装 {expected_version}，实际 {self._installed_version}")
 
-        rules = bundle.get("rules", [])
-        if len(rules) > 4096:
-            raise GuardError(f"规则数超限：{len(rules)} > 4096")
+        # 7. 编译规则：路径由 Bindings 资源根拼接（R3）
+        prepared = self._compile(bundle, bindings, capabilities)
+        return prepared
 
-        scope = bundle.get("scope", [])
-        if len(scope) > 4096:
-            raise GuardError(f"scope 条目超限：{len(scope)} > 4096")
-
-        if expected_version is not None and expected_version != pv:
-            raise GuardError(f"expected_version 不匹配：期望 {expected_version}，得到 {pv}")
-
-    def _compile_rule(self, r: dict, idx: int) -> dict:
-        """把单条规则载荷编译成 map 键（subject/resource/path 哈希 + action）。"""
-        subject_id = r["subject_id"]
-        resource_id = r["resource_id"]
-        relative_path = r["relative_path"]
-        action = r["action"]  # 0=read, 1=write
-
-        # relative_path 是相对资源根的，这里拼接（正式接入用 ResourceCatalog 的 root_relative_path）
-        # 当前约定：bundle 里已是相对 live_root 的拼接路径（见 ABI §8.2）
-        if action not in (0, 1):
-            raise GuardError(f"未知 action 编码：{action}")
-
-        # 路径长度检查（ABI §3.3：拼接后 ≤239 UTF-8 字节）
-        pbytes = relative_path.encode("utf-8")
-        if len(pbytes) > 239:
-            raise GuardError(f"relative_path 超长：{len(pbytes)} > 239 字节")
-
-        return {
-            "rule_id": r.get("rule_id", f"exact:{idx}"),
-            "subject_hash": fnv1a32(subject_id),
-            "resource_hash": fnv1a32(resource_id),
-            "path_hash": fnv1a32(relative_path),
-            "action": action,
-            "relative_path": relative_path,
-            "path_len": len(pbytes),
+    def _compile(self, bundle: dict, bindings: dict, capabilities: dict) -> PreparedInstall:
+        """把 bundle 规则编译成内核可用的键（含资源根拼接）。"""
+        live_root = bindings["mount"]["live_root"]
+        roots = {r["resource_id"]: r["root_relative_path"] for r in bindings["resources"]}
+        registered_files = {
+            r["resource_id"]: {f["relative_path"] for f in r["files"]}
+            for r in bindings["resources"]
         }
 
-    # ---- set_mode ----
+        rules = []
+        seen = set()
+        for r in bundle["rules"]:
+            rid = r["resource_id"]
+            if rid not in roots:
+                raise GuardError(f"规则引用了未登记的资源：{rid}")
+            rel = r["relative_path"]
+            # 允许规则必须能找到已登记文件（B §6）
+            if rel not in registered_files.get(rid, set()):
+                raise GuardError(f"规则文件未在 Bindings 登记：{rid}/{rel}")
 
-    def set_mode(self, target: str, mode: str) -> dict:
-        """设置运行模式（learning/permissive/enforcing），记录实际状态。
+            # 资源根相对 live_root 的拼接路径（B §8 / joined_path 有 239 字节检查）
+            joined = joined_path(roots[rid], rel)          # config/device.json
+            absolute = f"{live_root.rstrip('/')}/{joined}"  # 内核 bpf_d_path 的形态
 
-        失败不静默降级：不支持的模式直接报错。
-        """
+            action = r["action"]
+            if not isinstance(action, int) or isinstance(action, bool) or action not in (0, 1):
+                raise GuardError(f"action 非法（必须整数 0/1）：{action!r}")
+
+            key = (r["subject_id"], rid, rel, action)
+            if key in seen:
+                raise GuardError(f"规则重复：{key}")
+            seen.add(key)
+
+            rules.append({
+                "rule_id": r["rule_id"],
+                "subject_id": r["subject_id"],
+                "resource_id": rid,
+                "action": action,
+                "relative_path": rel,
+                "joined_path": joined,
+                "absolute_path": absolute,
+                "subject_hash": fnv1a32(r["subject_id"]),
+                "resource_hash": fnv1a32(rid),
+                "path_hash": fnv1a32(absolute),
+            })
+
+        # scope：按四个资源分别登记（R3，不展平成 (0,0)）
+        scopes = []
+        seen_scope = set()
+        for sc in bundle["scope"]:
+            sid, rid = sc["subject_id"], sc["resource_id"]
+            if rid not in roots:
+                raise GuardError(f"scope 引用了未登记的资源：{rid}")
+            if (sid, rid) in seen_scope:
+                raise GuardError(f"scope 重复：{sid}/{rid}")
+            seen_scope.add((sid, rid))
+            scopes.append({
+                "subject_id": sid, "resource_id": rid,
+                "subject_hash": fnv1a32(sid),
+                "resource_hash": fnv1a32(rid),
+                "root_relative_path": roots[rid],
+            })
+
+        return PreparedInstall(
+            bundle=bundle, bindings=bindings, capabilities=capabilities,
+            rules=rules, scopes=scopes,
+            policy_version=bundle["policy_version"],
+            binding_generation=bundle["binding_generation"],
+            checksum=bundle["checksum"]["value"],
+            diagnostics=bundle.get("diagnostics", []),
+        )
+
+    # ---------- 真实安装（调后端） ----------
+
+    def install(self, prepared: PreparedInstall) -> InstallReceipt:
+        """调用真实后端完成安装。只有后端确认才返回 installed=True。"""
+        if not _is_linux():
+            return InstallReceipt(
+                installed=False, status="platform_unsupported",
+                map_abi_version=MAP_ABI_VERSION,
+                binding_generation=prepared.binding_generation,
+                rule_count=len(prepared.rules), scope_count=len(prepared.scopes),
+                policy_version=prepared.policy_version,
+                checksum_verified=True, runtime_verified=False,
+                reason="非 Linux 平台，无法加载 BPF LSM",
+            )
+
+        loader = self._find_loader()
+        if loader is None:
+            return InstallReceipt(
+                installed=False, status="failed", map_abi_version=MAP_ABI_VERSION,
+                binding_generation=prepared.binding_generation,
+                rule_count=len(prepared.rules), scope_count=len(prepared.scopes),
+                policy_version=prepared.policy_version,
+                checksum_verified=True, runtime_verified=False,
+                reason=f"未找到后端加载器 {LOADER_NAME}（需先 make 编译）",
+            )
+
+        bundle_file = self._write_bundle_file(prepared)
+        try:
+            proc = subprocess.Popen(
+                [str(loader), str(bundle_file)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            receipt = self._read_receipt(proc, prepared)
+            if receipt.installed:
+                # 加载器需驻留以维持 BPF 程序；保留引用，不等待退出
+                self._loader_proc = proc
+            else:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            return receipt
+        finally:
+            try:
+                bundle_file.unlink()
+            except OSError:
+                pass
+
+    @staticmethod
+    def _read_receipt(proc, prepared: PreparedInstall) -> InstallReceipt:
+        """读取后端 RECEIPT 行；超时或缺失都视为失败（不猜测成功）。"""
+        import select
+        deadline = __import__("time").monotonic() + 30
+        buf = ""
+        while __import__("time").monotonic() < deadline:
+            ready, _, _ = select.select([proc.stdout], [], [], 0.5)
+            if ready:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                buf += line
+                if line.startswith("RECEIPT"):
+                    return Guard._parse_receipt(buf, prepared)
+            elif proc.poll() is not None:
+                # 进程已退出，把剩余输出读完
+                rest = proc.stdout.read() or ""
+                buf += rest
+                break
+        return Guard._parse_receipt(buf, prepared)
+
+    def _find_loader(self) -> Path | None:
+        if self._loader_dir:
+            p = self._loader_dir / LOADER_NAME
+            return p if p.exists() and os.access(p, os.X_OK) else None
+        here = Path(__file__).resolve().parent.parent / "bpf" / LOADER_NAME
+        if here.exists() and os.access(here, os.X_OK):
+            return here
+        found = shutil.which(LOADER_NAME)
+        return Path(found) if found else None
+
+    @staticmethod
+    def _live_root(prepared: PreparedInstall) -> str:
+        return prepared.bindings["mount"]["live_root"]
+
+    def _write_bundle_file(self, prepared: PreparedInstall) -> Path:
+        """把编译结果写成 C 加载器可读的文本 bundle。"""
+        cgid = prepared.bindings["target"]["cgroup_id"]
+        if not isinstance(cgid, int) or isinstance(cgid, bool) or cgid <= 0:
+            raise GuardError(f"bindings.target.cgroup_id 非法：{cgid!r}")
+        lines = [
+            f"TARGET {cgid}",
+            f"POLICY_VERSION {prepared.policy_version}",
+            f"GENERATION {prepared.binding_generation}",
+            f"LIVE_ROOT {self._live_root(prepared)}",
+            f"SCOPE_COUNT {len(prepared.scopes)}",
+            f"RULE_COUNT {len(prepared.rules)}",
+        ]
+        for sc in prepared.scopes:
+            # 内核按资源根前缀归属，只需 resource_hash + 相对资源根
+            lines.append(f"SCOPE {sc['resource_hash']} {sc['root_relative_path']}")
+
+        # 登记该资源根下所有受保护文件（含无 allow 规则的，如 reports）。
+        # file_permission 用它区分「受保护文件」与「系统文件」。
+        roots = {r["resource_id"]: r["root_relative_path"] for r in prepared.bindings["resources"]}
+        for res in prepared.bindings["resources"]:
+            rh = fnv1a32(res["resource_id"])
+            for fe in res["files"]:
+                rel = f"{res['root_relative_path']}/{fe['relative_path']}"
+                abs_f = f"{self._live_root(prepared).rstrip('/')}/{rel}"
+                lines.append(f"FILE {rh} {abs_f}")
+        for r in prepared.rules:
+            # path 放最后；含空格时由加载器按剩余部分解析
+            # value 存绝对路径，供内核从头逐字节比较；超 239 字节拒绝安装
+            abs_p = r["absolute_path"]
+            if len(abs_p.encode("utf-8")) > 239:
+                raise GuardError(
+                    f"绝对路径超过 239 字节，拒绝安装：{abs_p}")
+            lines.append(
+                f"RULE {r['subject_hash']} {r['resource_hash']} {r['path_hash']} "
+                f"{r['action']} {abs_p}")
+        import tempfile
+        fd, path = tempfile.mkstemp(prefix="gg-bundle-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(path, 0o600)
+        return Path(path)
+
+    @staticmethod
+    def _parse_receipt(out: str, prepared: PreparedInstall) -> InstallReceipt:
+        """解析后端回执行。未找到回执行 -> 视为失败（不猜测成功）。"""
+        m = re.search(r"^RECEIPT\s+(.+)$", out, re.MULTILINE)
+        if not m:
+            return InstallReceipt(
+                installed=False, status="failed", map_abi_version=MAP_ABI_VERSION,
+                binding_generation=prepared.binding_generation,
+                rule_count=len(prepared.rules), scope_count=len(prepared.scopes),
+                policy_version=prepared.policy_version,
+                checksum_verified=True, runtime_verified=False,
+                reason="后端未返回 RECEIPT 行",
+            )
+        kv = dict(re.findall(r"(\w+)=([^\s]+)", m.group(1)))
+        ok = kv.get("status") == "installed"
+        return InstallReceipt(
+            installed=ok, status=kv.get("status", "failed"),
+            map_abi_version=int(kv.get("map_abi_version", 0)),
+            binding_generation=int(kv.get("generation", 0)),
+            rule_count=int(kv.get("rule_count", 0)),
+            scope_count=int(kv.get("scope_count", 0)),
+            policy_version=kv.get("policy_version", ""),
+            checksum_verified=kv.get("checksum") == "ok",
+            runtime_verified=ok,
+            reason=kv.get("reason", ""),
+        )
+
+    # ---------- 模式 ----------
+
+    def set_mode(self, mode: str) -> dict:
+        """设置运行模式。必须由后端核验实际状态，否则报不支持。"""
         valid = ("learning", "permissive", "enforcing")
         if mode not in valid:
             raise GuardError(f"未知模式 {mode}，仅支持 {valid}")
-        # 记录实际状态（当前 BPF 只实现 enforcing 的 file_open 写拒绝）
-        state = {"target": target, "mode": mode, "enforced": mode == "enforcing"}
-        self._mode = state
-        return state
+        if not _is_linux():
+            raise GuardError("非 Linux 平台，无法设置模式（PLATFORM_UNSUPPORTED）")
+        # 后端尚无模式切换入口，明确报不支持，不由字符串推出 enforced=true
+        raise GuardError(
+            "后端未提供模式切换能力（set_mode 未实现），"
+            "不能仅凭参数返回 enforcing；见 A.md §11 未完成项")
 
-    # ---- 与 C 加载器的交接 ----
 
-    def export_rules(self, path: str, target_cgroup_id: int) -> str:
-        """把已编译的规则导出为 C 加载器可读的文本格式。
+# ---------- 平台信息辅助 ----------
 
-        格式（每行一条，空格分隔）：
-            TARGET <cgroup_id>
-            SCOPE <subject_hash> <resource_hash>
-            RULE <subject_hash> <resource_hash> <path_hash> <action> <allow> <path>
-            META <abi_version> <generation> <rule_count> <scope_count> <policy_version>
+def _read_boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return "unknown"
 
-        说明：Python 侧负责编译/校验，C 加载器负责写入内核 map。
-        跨进程无法共享 map fd，故用文件交接（docs/handoffs/A.md §11 记录）。
-        """
-        if self._installed is None:
-            raise GuardError("尚未 install，无规则可导出")
-        rc = self._installed
-        lines = [f"TARGET {target_cgroup_id}", ""]
-        # scope：去重 (subject_hash, resource_hash)
-        seen = set()
-        for sc in self._pending_scope:
-            sh = fnv1a32(sc["subject_id"])
-            rh = fnv1a32(sc["resource_id"])
-            if (sh, rh) in seen:
-                continue
-            seen.add((sh, rh))
-            lines.append(f"SCOPE {sh} {rh}")
-        lines.append("")
-        for e in self._pending_entries:
-            # path 里可能有空格，放最后并保留原样
-            lines.append(f"RULE {e['subject_hash']} {e['resource_hash']} "
-                         f"{e['path_hash']} {e['action']} 1 {e['relative_path']}")
-        lines.append("")
-        pv = rc.policy_version.replace(" ", "_")
-        lines.append(f"META {rc.map_abi_version} {rc.binding_generation} "
-                     f"{rc.rule_count} {rc.scope_count} {pv}")
-        text = "\n".join(lines) + "\n"
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-        return path
 
+def _read_os_release(key: str) -> str:
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def _tool_ver(name: str) -> str | None:
+    exe = shutil.which(name)
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=5)
+        first = (r.stdout or r.stderr).splitlines()[0] if (r.stdout or r.stderr) else ""
+        m = re.search(r"(\d+\.\d+(?:\.\d+)?)", first)
+        return m.group(1) if m else first[:40]
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _utc_now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+_EVIDENCE_DIR = Path(__file__).resolve().parents[3] / "evidence"
+
+
+def _evidence_index() -> dict:
+    """把 evidence/ 下的文件建成 B 的 Ref 索引（path + 原字节 sha256）。"""
+    import hashlib
+    idx = {}
+    if not _EVIDENCE_DIR.is_dir():
+        return idx
+    for f in sorted(_EVIDENCE_DIR.glob("*.txt")):
+        digest = hashlib.sha256(f.read_bytes()).hexdigest()
+        idx[f.name] = {
+            "id": f"evidence:{f.stem}",
+            "version": "1",
+            "path": f"evidence/{f.name}",
+            "sha256": digest,
+        }
+    return idx

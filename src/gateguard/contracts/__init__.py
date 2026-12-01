@@ -3,10 +3,12 @@
 from .schema import ContractError, VERSION, export_schema, validate_record
 from .models import (Ref, TargetSpec, Event, Outcome, NormalizedEvent, SubjectCatalog,
                      ResourceCatalog, BusinessSpec, LearningConstraints, EvaluationInventory,
-                     ScenarioManifest, Metadata, Rule, Profile, Decision, LearnConfig, checked)
+                     ScenarioManifest, Metadata, Rule, Profile, Decision, LearnConfig,
+                     Capabilities, Bindings, PolicyBundle, checked)
 from .dataset import Dataset, DatasetValidationReport
 
 __all__ = ["ContractError", "VERSION", "export_schema", "validate_record", "checked", "Ref",
            "TargetSpec", "Event", "Outcome", "NormalizedEvent", "SubjectCatalog", "ResourceCatalog",
            "BusinessSpec", "LearningConstraints", "EvaluationInventory", "ScenarioManifest", "Metadata",
-           "Rule", "Profile", "Decision", "LearnConfig", "Dataset", "DatasetValidationReport"]
+           "Rule", "Profile", "Decision", "LearnConfig", "Capabilities", "Bindings", "PolicyBundle",
+           "Dataset", "DatasetValidationReport"]
