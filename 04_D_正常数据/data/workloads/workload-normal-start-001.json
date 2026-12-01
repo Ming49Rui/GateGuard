@@ -1,0 +1,50 @@
+{
+  "collector_role": "D",
+  "config": {
+    "relative_path": "device.json",
+    "resource_id": "config"
+  },
+  "forbidden": [
+    "create",
+    "remove",
+    "rename",
+    "truncate",
+    "mmap_write",
+    "配置写入"
+  ],
+  "input_id": "pwr-n1-train-001",
+  "live_root": "/srv/gateguard/live",
+  "logs": {
+    "batches": [
+      1,
+      1,
+      1
+    ],
+    "relative_path": "collector.log",
+    "resource_id": "logs"
+  },
+  "low_frequency_access": "配置仅启动与低频重载时读取；不做目录扫描或周期轮询",
+  "notes": "C 的模拟采集器按此配置驱动；本文件是 D 对 C 的业务输入提案，不代表已实现的行为。",
+  "quality_policy": {
+    "detail": "quality=missing/invalid 的记录仍逐条写入采集文件并保留原 quality 标记；不写 0、不删行，缺测/非法计数写入日志",
+    "keep_and_flag": true
+  },
+  "restart": {
+    "new_instance_id": true,
+    "resume": "从已有采集文件读取最后业务序号后续写，不复用旧实例身份"
+  },
+  "schema_version": "3.1",
+  "service_id": "collector",
+  "telemetry": {
+    "append_only": true,
+    "batches": [
+      80,
+      80,
+      80
+    ],
+    "initial_records": 0,
+    "relative_path": "readings.jsonl",
+    "resource_id": "telemetry"
+  },
+  "workload_id": "workload-normal-start-001"
+}

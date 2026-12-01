@@ -1,0 +1,71 @@
+{
+  "generated_by": "D-prepare-power-0.1.0",
+  "note": "这些是 fixture run 包；checksums_sha256 是各包 checksums.sha256 的字节 hash，重建后可能变化，文档以本文件为准。evidence_kind=fixture，不是 Linux 实测。",
+  "runs": [
+    {
+      "checksums_sha256": "ea0f7c80ba056d22edbd96b7612aa2f2d432b4fd2fddf102b73a62c525db4a7b",
+      "comparison_id": null,
+      "event_count": 18,
+      "family_id": "family-normal-lifecycle",
+      "input_id": "pwr-n1-train-001",
+      "label": "normal",
+      "outcome_count": 9,
+      "quality_counts": {
+        "invalid": 0,
+        "missing": 0,
+        "valid": 240
+      },
+      "run_id": "normal-start-001",
+      "telemetry_records": 240
+    },
+    {
+      "checksums_sha256": "432f3e964e3fd53e068d33166a7dc372c5b30e2fdab4929f3122ce3468f4b885",
+      "comparison_id": null,
+      "event_count": 14,
+      "family_id": "family-normal-lifecycle",
+      "input_id": "pwr-n1-train-001",
+      "label": "normal",
+      "outcome_count": 7,
+      "quality_counts": {
+        "invalid": 0,
+        "missing": 0,
+        "valid": 16
+      },
+      "run_id": "normal-restart-001",
+      "telemetry_records": 24
+    },
+    {
+      "checksums_sha256": "4e146014a96775fcc2f9755d786071c64e8d1bfe8616ffee5304e3bf772fc679",
+      "comparison_id": null,
+      "event_count": 14,
+      "family_id": "family-normal-input-switch",
+      "input_id": "pwr-n3-short-001",
+      "label": "normal",
+      "outcome_count": 7,
+      "quality_counts": {
+        "invalid": 0,
+        "missing": 2,
+        "valid": 22
+      },
+      "run_id": "normal-input-switch-001",
+      "telemetry_records": 24
+    },
+    {
+      "checksums_sha256": "23b9e34d34e436210831fea0bbe07bb83769d931721a408c2d7db89f566a96cb",
+      "comparison_id": null,
+      "event_count": 12,
+      "family_id": "family-normal-holdout",
+      "input_id": "pwr-n2-holdout-001",
+      "label": "normal",
+      "outcome_count": 6,
+      "quality_counts": {
+        "invalid": 5,
+        "missing": 8,
+        "valid": 83
+      },
+      "run_id": "normal-holdout-001",
+      "telemetry_records": 96
+    }
+  ],
+  "schema_version": "3.1"
+}

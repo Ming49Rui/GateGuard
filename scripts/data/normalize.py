@@ -107,32 +107,26 @@ def resolve_resource(path: Any, specs: RunSpecs) -> tuple[str | None, str | None
             "message": f"路径位于保护分区外（live/{head}/…）：作为职责外访问证据保留，不进入学习准入",
         }
     tail = rel[len(head) + 1 :] if rel != head else "."
+    # 08 §9.2：ResourceCatalog.root_relative_path 相对 live 保护根（示例 config/telemetry/…），
+    # 派生 relative_path 相对资源根。最长前缀胜出；同深度多资源判冲突。
     best: list[dict[str, Any]] = []
     best_depth = -1
     for item in specs.resources():
-        if item.get("logical_root") != head:
+        stem = item.get("root_relative_path")
+        if not isinstance(stem, str) or not stem:
             continue
-        base = item.get("root_relative_path")
-        if not isinstance(base, str) or not base:
+        stem = stem.rstrip("/")
+        if stem == ".":
+            stem = str(item.get("logical_root") or head)
+        if stem != head and not stem.startswith(head + "/"):
             continue
-        base = base.rstrip("/")
-        if base == ".":
-            base = ""
-        if base:
-            if tail != base and not tail.startswith(base + "/"):
-                continue
-            rest = "" if tail == base else tail[len(base) + 1 :]
+        if rel == stem:
+            rest = ""
+        elif rel.startswith(stem + "/"):
+            rest = rel[len(stem) + 1 :]
         else:
-            rest = "" if tail == "." else tail
-        depth = 0 if rest == "" else rest.count("/") + 1
-        if item.get("match") == "exact" and depth != 0:
             continue
-        if item.get("match") == "directory":
-            max_depth = item.get("max_depth")
-            if item.get("recursive") is False and depth > 1:
-                continue
-            if isinstance(max_depth, int) and depth > max_depth:
-                continue
+        depth = 0 if rest == "" else rest.count("/") + 1
         if depth > best_depth:
             best, best_depth = [item], depth
         elif depth == best_depth:
@@ -142,7 +136,13 @@ def resolve_resource(path: Any, specs: RunSpecs) -> tuple[str | None, str | None
     ids = {str(item.get("resource_id")) for item in best if item.get("resource_id")}
     if len(ids) > 1:
         return None, tail, {"code": "RESOURCE_CONFLICT", "message": f"同一路径命中多个资源 {sorted(ids)}，存在冲突"}
-    return next(iter(ids)), tail, None
+    relative = tail
+    stem = str(best[0].get("root_relative_path") or ".")
+    stem = stem.rstrip("/")
+    if stem == ".":
+        stem = str(best[0].get("logical_root") or head)
+    relative = "." if rel == stem else rel[len(stem) + 1 :]
+    return next(iter(ids)), relative, None
 
 
 # ---------------------------------------------------------------------------

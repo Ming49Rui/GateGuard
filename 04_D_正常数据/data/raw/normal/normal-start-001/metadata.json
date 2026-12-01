@@ -1,0 +1,94 @@
+{
+  "bindings_ref": null,
+  "capabilities_ref": null,
+  "clock_id": "fixture-clock-d",
+  "code_commit": "085a7f8",
+  "collection_summary": {
+    "event_count": 18,
+    "lost_count": 0,
+    "uncorrelated_count": 9
+  },
+  "collector_role": "D",
+  "comparison_id": null,
+  "dirty": true,
+  "family_id": "family-normal-lifecycle",
+  "input_refs": [
+    {
+      "id": "pwr-n1-train-001",
+      "path": "inputs/readings.jsonl",
+      "sha256": "ae35264a47178c2d712868fc716538bb543bac16de3026d830b37024de50f0dd",
+      "version": "1"
+    },
+    {
+      "id": "device.json",
+      "path": "inputs/device.json",
+      "sha256": "b441553fdd27560f298d928b320b8af56f2d0552fdc4bf9325d40c420cdf6832",
+      "version": "1"
+    }
+  ],
+  "kernel_version": null,
+  "mode": "learning",
+  "notes": "FIXTURE / synthetic only：由 scripts/data/prepare_power.py 在 Windows 生成，未启动 Linux 采集器、未加载内核保护、未执行真实系统调用或恢复。events 与 outcomes 只是契约形状样例，不是实测证据，不能作为阻断率或恢复结论。decisions.jsonl 是空文件：未启用 Guard（mode=learning），本批没有任何后端裁决；events 里的 open 只是打开意图，不等于 LSM allow，也不等于后续 syscall 成功。inputs/ 是本次输入副本；live 预建文件在 data/inputs/<input_id>/live/，空文件表示“已存在但还没有记录”，不是缺测或采集失败。输入=pwr-n1-train-001；缺测/非法记录保留并标记（missing=0, invalid=0）。场景与覆盖见 docs/data-normal.md。",
+  "os_info": {
+    "architecture": "fixture",
+    "distribution": "fixture",
+    "version": "fixture"
+  },
+  "run_id": "normal-start-001",
+  "scenario_id": "scenario-normal-startup-sampling",
+  "schema_version": "3.1",
+  "seed": 1001,
+  "source_archive_ref": {
+    "id": "D-prepare-power",
+    "path": "source/prepare_power.py",
+    "sha256": "60bb8ce1358a44f9f49c2fe84f8ca35793a427914e074515649a2f46c15dc08e",
+    "version": "1"
+  },
+  "spec_refs": {
+    "business_spec": {
+      "id": "collector-duty",
+      "path": "specs/business_spec.json",
+      "sha256": "962d4c545c35506a07de002fce97cb30a337074d8e25bfc874180114d89c2e15",
+      "version": "1"
+    },
+    "evaluation_inventory": {
+      "id": "collector-checks",
+      "path": "specs/evaluation_inventory.json",
+      "sha256": "fdc9a51e61680e0d9d7513941f58279d46e5474cc0fb357fcf57361f8e73b20d",
+      "version": "1"
+    },
+    "learning_constraints": {
+      "id": "collector-boundaries",
+      "path": "specs/learning_constraints.json",
+      "sha256": "cdf2952acc71debfae406e3479023f9f8f2b7002dad9abfed95404c16a5b74d6",
+      "version": "1"
+    },
+    "resource_catalog": {
+      "id": "resources-collector",
+      "path": "specs/resource_catalog.json",
+      "sha256": "ed85be7bd1df236d55afb7de0f0f02fcffe942464e91f76f3ab536ee0fa4e2f4",
+      "version": "1"
+    },
+    "subject_catalog": {
+      "id": "subjects-collector",
+      "path": "specs/subject_catalog.json",
+      "sha256": "db4a75fafb5f443d8ffd5b9d66431ef76f10806e6a9c6cbc7be78aff834993d9",
+      "version": "1"
+    }
+  },
+  "target": {
+    "cgroup_id": null,
+    "cgroup_path": "/sys/fs/cgroup/gateguard-fixture",
+    "instance_id": "instance-normal-start-001-a",
+    "launch_info": {
+      "evidence_kind": "fixture",
+      "launcher": "D-prepare-power (fixture builder)",
+      "live_root": "/srv/gateguard/live"
+    },
+    "pid": null,
+    "service_id": "collector"
+  },
+  "tool_versions": {
+    "prepare_power": "0.1.0"
+  }
+}

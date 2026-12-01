@@ -9,8 +9,8 @@ Btrfs 恢复与业务程序——那些属于 A/B/C 的验收，F 只消费其�
 | 层 | 对象 | 输入 | 通过标准 |
 |---|---|---|---|
 | L1 单元 | `compute_metrics` / `extra_authorization` / `assign_splits` | 内存构造的动作与 run | 口径正确、零分母为 N/A、配对不可拆 |
-| L2 包级 | `validate_run` | 15 个 fixture 包（6 合格 + 9 故障） | 合格全过；故障各自被指定错误码抓住 |
-| L3 流水线 | `split.build_dataset` → `validate_dataset` → `gate` | 6 个 raw run | dataset 自检 0 error；九项准入 7 passed + 2 not_checked |
+| L2 包级 | `validate_run` | 17 个 fixture 包（7 合格 + 9 故障 + 1 越界样例） | 合格全过；故障各自被指定错误码抓住 |
+| L3 流水线 | `split.build_dataset` → `validate_dataset` → `gate` | 7 个 raw run | dataset 自检 0 error；B 校验 passed；九项准入 8 passed + 1 not_checked |
 | L4 端到端 | 上述全部 + `summarize` | 同上 | 指标数值与预期一致，退出码 0 |
 
 **不在本计划内**：真实内核拒绝、真实恢复、性能与延迟。这些没有真实 run 包前
@@ -18,18 +18,19 @@ Btrfs 恢复与业务程序——那些属于 A/B/C 的验收，F 只消费其�
 
 ## 2 合格样本必须全过（防止误报淹没真问题）
 
-六个 run 覆盖 4 个 label 与 comparison 配对：
+七个 run 覆盖 4 个 label 与 comparison 配对：
 
 | fixture | label | family | comparison | 期望 |
 |---|---|---|---|---|
-| `run-n1`、`run-n2` | normal | fam-a | — | 0 error |
+| `run-n1`、`run-n2` | normal | fam-a | — | 0 error（train） |
+| `run-n3` | normal | fam-e | — | 0 error（validation 只放 normal） |
 | `run-c1` | normal（配对对照） | fam-b | cmp-1 | 0 error |
-| `run-v1` | violation | fam-b | cmp-1 | 0 error，1 warning（越界证据） |
-| `run-b1` | boundary | fam-c | — | 0 error |
+| `run-v1` | violation | fam-b | cmp-1 | 0 error |
+| `run-b1` | boundary | fam-c | — | 0 error（rename 按 deny 授权记录） |
 | `run-r1` | recovery | fam-d | — | 0 error |
 
-`run-v1` 的 warning 是**故意的**：它包含一次 `live/../policy/allow.list` 写入，
-属职责外访问证据，必须保留而不是判死（12 §6.6）。
+越界访问的对照样例放在 `cases/out_of_scope/`（不进正式 dataset）：它必须只报
+warning、派生记录标 `SCOPE_OUTSIDE` 且不准入学习（12 §6.6）。
 
 ## 3 故障样本必须被抓住（防止假绿）
 
@@ -63,24 +64,24 @@ Btrfs 恢复与业务程序——那些属于 A/B/C 的验收，F 只消费其�
 
 | 指标 | 期望 |
 |---|---|
-| 动作总数 | 16 |
-| 真值分布 | allow 13 / deny 2 / unspecified 1 |
-| 违规阻断率 | 2/2 = 100%（unspecified 不进分母） |
-| 硬约束违反率 | 0/2 |
-| 正常误拒率 | 0/13 |
-| 额外授权率 | 0/1 |
+| 动作总数 | 18 |
+| 真值分布 | allow 15 / deny 3 / unspecified 0 |
+| 违规阻断率 | 3/3 = 100% |
+| 硬约束违反率 | 0/3 |
+| 正常误拒率 | 0/15 |
+| 额外授权率 | 0/2（auth-03 写配置 + auth-10 rename） |
 | 恢复 | `not_checked`（无 `recovery_report.json`） |
-| 九项准入 | 7 passed；`structure_version`、`recovery` 为 `not_checked` |
+| 九项准入 | 8 passed；`recovery` 为 `not_checked`（B 的结构校验已接入并通过） |
 
 这些数字**只来自 fixture**，不构成实测结论；真实数据到达后本表要重测并替换。
 
 ## 6 运行方式
 
 ```powershell
-# 全部自测（18 项）
+# 全部自测（19 项）
 python scripts/data/tests/test_quality.py -v
 
-# 生成 fixture（15 个包）
+# 生成 fixture（17 个包）
 python scripts/data/make_fixtures.py --out tmp/fixtures
 
 # 单包质检：合格 0，故障 2
@@ -89,7 +90,7 @@ python scripts/data/validate.py --run tmp/fixtures/bad/success_errno/run-success
 
 # 流水线
 python scripts/data/split.py --raw tmp/fixtures/raw --out tmp/fixtures/processed/power-v1 `
-    --dataset-id power-v1 --test-family fam-b --validation-family fam-c --development-family fam-d --force
+    --dataset-id power-v1 --test-family fam-b --test-family fam-c --validation-family fam-e --development-family fam-d --force
 python scripts/data/validate.py --dataset tmp/fixtures/processed/power-v1
 python scripts/data/validate.py --gate tmp/fixtures/processed/power-v1
 python scripts/data/summarize.py --dataset tmp/fixtures/processed/power-v1
@@ -108,7 +109,7 @@ python scripts/data/summarize.py --dataset tmp/fixtures/processed/power-v1
 
 ## 8 当前状态与未测项
 
-- 已跑：18 项全绿（2026-12-01，Windows + Python 3.12.14，仅 fixture）。
+- 已跑：19 项全绿（2026-12-01，Windows + Python 3.12.14，仅 fixture）。
 - 未测：真实 run 包、B 的 `Dataset.validate`、C 的 `recovery_report.json`、
   任意真实内核与恢复行为。
 - 已知限制：不 resolve Linux 路径、不校验对象身份（软/硬链接真实性由 A/C 证据决定）。

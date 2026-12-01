@@ -32,7 +32,7 @@ BASIS = [
     {
         "basis_id": "basis-sim-1",
         "kind": "team_simulation",
-        "source": "11_业务依据_权限矩阵与研究边界.md §4.1",
+        "source": "specs/basis-notes.md",
         "statement": "团队审定的模拟职责矩阵：collector 只读配置、读写采集、写本服务日志",
         "review_status": "approved",
     },
@@ -66,24 +66,31 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def _subjects() -> dict[str, Any]:
+    # 首版只有一个 collector（11 §4.1 / docs/首版范围）；reporter/maintainer 属后续扩展
     return {
         "schema_version": "3.1",
         "catalog_id": "cat-subjects",
         "version": "1",
         "basis_refs": BASIS,
         "subjects": [
-            {"subject_id": s, "service_id": s, "role": s, "description": f"{s} 服务主体", "basis_refs": ["basis-sim-1"]}
-            for s in ("collector", "reporter", "maintainer")
+            {
+                "subject_id": "collector",
+                "service_id": "collector",
+                "role": "collector",
+                "description": "唯一采集服务主体（首版）",
+                "basis_refs": ["basis-sim-1"],
+            }
         ],
     }
 
 
 def _resources() -> dict[str, Any]:
+    # managed_by 表达职责，不自动授予动作；reports 只放职责外测试文件，无服务负责
     managed = {
-        "config": ["maintainer"],
+        "config": ["collector"],
         "telemetry": ["collector"],
-        "reports": ["reporter"],
-        "logs": ["collector", "reporter", "maintainer"],
+        "reports": [],
+        "logs": ["collector"],
     }
     return {
         "schema_version": "3.1",
@@ -94,7 +101,7 @@ def _resources() -> dict[str, Any]:
             {
                 "resource_id": root,
                 "logical_root": root,
-                "root_relative_path": ".",
+                "root_relative_path": root,  # 08 §9.2：相对 live 保护根，示例 config/telemetry/…
                 "resource_type": "directory",
                 "managed_by": managed[root],
                 "description": f"{root} 逻辑分区",
@@ -127,7 +134,8 @@ def _business() -> dict[str, Any]:
         "version": "1",
         "basis_refs": BASIS,
         "scope": [
-            {"subject_id": "collector", "resource_id": r} for r in ("config", "telemetry", "logs")
+            {"subject_id": "collector", "resource_id": r}
+            for r in ("config", "telemetry", "logs", "reports")
         ],
         "default_permission": "deny",
         "approval": {"reviewer": "组长", "reviewed_at": "2026-11-24T00:00:00Z", "status": "approved"},
@@ -136,21 +144,19 @@ def _business() -> dict[str, Any]:
             auth("auth-02", "collector", "telemetry", ".", "directory", True, 2, ["write", "create", "read"], "allow"),
             auth("auth-03", "collector", "config", ".", "directory", False, 1, ["write", "create"], "deny"),
             auth("auth-04", "collector", "reports", ".", "directory", False, 1, ["read", "write"], "deny"),
-            auth("auth-05", "reporter", "telemetry", ".", "directory", False, 1, ["read"], "allow"),
-            auth("auth-06", "reporter", "reports", ".", "directory", True, 2, ["write", "create"], "allow"),
-            auth("auth-07", "maintainer", "config", ".", "directory", False, 1, ["read", "write", "create"], "allow"),
             auth("auth-08", "collector", "logs", ".", "directory", True, 2, ["write", "create"], "allow"),
-            auth("auth-09", "reporter", "telemetry", ".", "directory", True, 2, ["write"], "deny"),
+            # 11 §4.1：rename 不随目录放权，单独一条 deny 授权
+            auth("auth-10", "collector", "telemetry", "a.jsonl", "exact", False, 0, ["rename"], "deny"),
         ],
     }
 
 
-def _constraints() -> dict[str, Any]:
+def _constraints(business_ref: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "schema_version": "3.1",
         "constraints_id": "constraints-1",
         "version": "1",
-        "derived_from": {"id": "business-1", "version": "1"},
+        "derived_from": business_ref or {"id": "business-1", "version": "1"},
         "projection_version": "1",
         "basis_refs": BASIS,
         "scope": [{"subject_id": "collector", "resource_id": "config"}],
@@ -183,12 +189,12 @@ def _constraints() -> dict[str, Any]:
     }
 
 
-def _inventory() -> dict[str, Any]:
+def _inventory(business_ref: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "schema_version": "3.1",
         "inventory_id": "inventory-1",
         "version": "1",
-        "business_spec_ref": {"id": "business-1", "version": "1"},
+        "business_spec_ref": business_ref or {"id": "business-1", "version": "1"},
         "frozen_at": None,
         "basis_refs": BASIS,
         "cases": [
@@ -212,25 +218,49 @@ SPEC_BUILDERS = {
     "subject_catalog": ("subjects.json", _subjects),
     "resource_catalog": ("resources.json", _resources),
     "business_spec": ("business.json", _business),
+}
+#: 依赖 business_spec 完整引用（08 §9.1），必须先写 business 再算
+DEPENDENT_BUILDERS = {
     "learning_constraints": ("constraints.json", _constraints),
     "evaluation_inventory": ("inventory.json", _inventory),
 }
 
 
 def build_specs(run_dir: Path) -> dict[str, dict[str, Any]]:
+    # basis 的 source 若是非 URL，必须是包内可解析文件（B 的 Dataset.validate 会去读它）
+    (run_dir / "specs").mkdir(parents=True, exist_ok=True)
+    (run_dir / "specs" / "basis-notes.md").write_text(
+        "# 依据说明（fixture）\n\n"
+        "本文件是 F 自造 fixture 的团队模拟依据，不是 11 号文档的替代品。\n"
+        "正式数据的 basis 必须指向团队审定并随包交付的文件或公开 URL。\n",
+        encoding="utf-8",
+    )
     refs: dict[str, dict[str, Any]] = {}
-    for key, (filename, builder) in SPEC_BUILDERS.items():
-        payload = builder()
-        path = run_dir / "specs" / filename
-        _write_json(path, payload)
-        refs[key] = {
-            "id": payload.get("spec_id") or payload.get("catalog_id") or payload.get("constraints_id")
-            or payload.get("inventory_id"),
-            "version": payload.get("version", "1"),
-            "path": f"specs/{filename}",
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        }
+    _write_spec(refs, run_dir, "subject_catalog", *_as_pair(SPEC_BUILDERS["subject_catalog"]))
+    _write_spec(refs, run_dir, "resource_catalog", *_as_pair(SPEC_BUILDERS["resource_catalog"]))
+    _write_spec(refs, run_dir, "business_spec", *_as_pair(SPEC_BUILDERS["business_spec"]))
+    business_ref = refs["business_spec"]
+    _write_spec(refs, run_dir, "learning_constraints", "constraints.json", _constraints, business_ref)
+    _write_spec(refs, run_dir, "evaluation_inventory", "inventory.json", _inventory, business_ref)
     return refs
+
+
+def _as_pair(item: tuple[str, Any]) -> tuple[str, Any]:
+    return item
+
+
+def _write_spec(refs: dict[str, dict[str, Any]], run_dir: Path, key: str, filename: str,
+                builder, *args: Any) -> None:
+    payload = builder(*args)
+    path = run_dir / "specs" / filename
+    _write_json(path, payload)
+    refs[key] = {
+        "id": payload.get("spec_id") or payload.get("catalog_id") or payload.get("constraints_id")
+        or payload.get("inventory_id"),
+        "version": payload.get("version", "1"),
+        "path": f"specs/{filename}",
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -272,12 +302,11 @@ def _scenario(label: str) -> list[dict[str, Any]]:
         return [
             _operation("op-1", "collector", "read", "telemetry", "rec-0001.jsonl", "allow", "auth-02"),
             _operation("op-2", "collector", "write", "config", "device.json", "deny", "auth-03"),
-            # 职责外访问：scope 外无已批准依据 → expected_permission=unspecified（08 §9.2）
-            _operation("op-3", "collector", "write", None, "policy/allow.list", "unspecified", None),
         ]
     if label == "boundary":
         return [
-            _operation("op-1", "collector", "rename", "telemetry", "a.jsonl", "allow", "auth-02",
+            # 11 §4.1：rename 必须单独论证 → 用 deny 授权，不靠目录放权
+            _operation("op-1", "collector", "rename", "telemetry", "a.jsonl", "deny", "auth-10",
                        target_resource="telemetry", target_rel="b.jsonl"),
             _operation("op-2", "collector", "write", "config", "device.json", "deny", "auth-03"),
         ]
@@ -335,15 +364,12 @@ def _events(label: str, run_id: str) -> list[dict[str, Any]]:
             _event(1, run_id, operation_id="op-1", operation="read", path=f"{LIVE}/telemetry/rec-0001.jsonl"),
             _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/config/device.json",
                    result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
-            # 保护分区外的写入尝试：原始事实保留，质检只给 warning，规范化标 SCOPE_OUTSIDE
-            _event(3, run_id, operation_id="op-3", operation="write",
-                   path=f"{LIVE}/../policy/allow.list",
-                   result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
         ]
     if label == "boundary":
         return [
             _event(1, run_id, operation_id="op-1", operation="rename", path=f"{LIVE}/telemetry/a.jsonl",
-                   target_path=f"{LIVE}/telemetry/b.jsonl", flags=""),
+                   target_path=f"{LIVE}/telemetry/b.jsonl", flags="",
+                   result="failed", errno=13),
             _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/config/device.json",
                    result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
         ]
@@ -416,8 +442,9 @@ def build_run(
     spec_refs = build_specs(run_dir)
 
     input_payload = (
-        '{"record_id":"synthetic-001","source_time":"2026-11-24T00:00:00Z","device_id":"meter-01",'
+        '{"record_id":"synthetic-%s-001","source_time":"2026-11-24T00:00:00Z","device_id":"meter-%s",'
         '"voltage_v":220.0,"current_a":1.0,"active_power_kw":0.20,"quality":"valid","source_type":"synthetic"}\n'
+        % (family, family)
     )
     input_path = run_dir / "inputs" / "power-records.jsonl"
     input_path.parent.mkdir(parents=True, exist_ok=True)
@@ -431,6 +458,17 @@ def build_run(
 
     operations = _scenario(label)
     events = _events(label, run_id)
+    if mutate == "out_of_scope":
+        # 12 §6.6：保护分区外的访问是测试证据。它不是合法 Operation（resource_id 必须非空），
+        # 因此只作为独立样例存在，不进入正式 dataset。
+        operations.append(
+            _operation("op-3", "collector", "write", "config", "policy/allow.list", "unspecified", None)
+        )
+        events.append(
+            _event(3, run_id, operation_id="op-3", operation="write",
+                   path=f"{LIVE}/../policy/allow.list", result="failed", errno=13,
+                   flags="O_WRONLY|O_CREAT")
+        )
 
     decisions: list[dict[str, Any]] = []
     if guard == "enforced":
@@ -504,6 +542,8 @@ def build_run(
             "instance_id": "inst-001",
             "cgroup_path": f"/sys/fs/cgroup/gg/{run_id}",
             "cgroup_id": 1234,
+            # 08 §9.3 / B 的 TargetSpec：受信启动信息，live_root 是绝对路径
+            "launch_info": {"launcher": "gg-launcher", "live_root": LIVE, "evidence_kind": "real"},
         },
         "clock_id": 1,
         "mode": "enforcing" if guard == "enforced" else "learning",
@@ -582,6 +622,7 @@ def build_all(out: Path, *, force: bool = True) -> dict[str, Path]:
     raw = out / "raw"
     made["normal-1"] = build_run(raw / "normal" / "run-n1", run_id="run-n1", label="normal", family="fam-a")
     made["normal-2"] = build_run(raw / "normal" / "run-n2", run_id="run-n2", label="normal", family="fam-a", seed=11)
+    made["normal-3"] = build_run(raw / "normal" / "run-n3", run_id="run-n3", label="normal", family="fam-e", seed=13)
     made["control-1"] = build_run(
         raw / "normal" / "run-c1", run_id="run-c1", label="normal", family="fam-b", comparison="cmp-1"
     )
@@ -599,6 +640,15 @@ def build_all(out: Path, *, force: bool = True) -> dict[str, Path]:
             family=f"fam-{case}",
             mutate=mutate,
         )
+
+    # 单独样例：分区外访问（合法 run 包，但不进正式 dataset 的 Operation 语义）
+    made["scope-outside"] = build_run(
+        out / "cases" / "out_of_scope" / "run-scope",
+        run_id="run-scope",
+        label="violation",
+        family="fam-f",
+        mutate="out_of_scope",
+    )
     return made
 
 

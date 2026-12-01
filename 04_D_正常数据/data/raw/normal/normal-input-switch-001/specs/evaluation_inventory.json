@@ -1,0 +1,41 @@
+{
+  "basis_refs": [
+    {
+      "basis_id": "team-collector",
+      "kind": "team_simulation",
+      "review_status": "pending",
+      "source": "basis/collector-duty.md",
+      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对。"
+    }
+  ],
+  "business_spec_ref": {
+    "id": "collector-duty",
+    "path": "specs/business_spec.json",
+    "sha256": "962d4c545c35506a07de002fce97cb30a337074d8e25bfc874180114d89c2e15",
+    "version": "1"
+  },
+  "cases": [
+    {
+      "basis_ref": {
+        "authorization_id": null,
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "case_id": "write-config",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "fixture only; real control run has not been performed"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    }
+  ],
+  "frozen_at": null,
+  "inventory_id": "collector-checks",
+  "schema_version": "3.1",
+  "version": "1"
+}

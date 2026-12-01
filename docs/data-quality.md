@@ -1,21 +1,16 @@
 # 数据质检、规范化与划分（任务 F）
 
-<<<<<<< Updated upstream
 契约基线：[08_接口与数据契约](../GateGuard_Agent提示词/08_接口与数据契约.md)（文档 3.2，数据 schema **3.1**）；
-业务依据见 11，数据交接见 12。
-状态：`scripts/data` 已按 **3.1** 实现（提交 `de4dfb5`），在自造 fixture 上 18 项自测通过；
-真实 run 包、B 的 `Dataset.validate`、C 的 `recovery_report.json` 仍未接入，
-报告里如实标 `not_checked`，不冒充通过。
+业务依据见 11，数据交接见 12，B 的正式模型与字段限制见 [data-contract](data-contract.md)。
 
-> 2026-11-30 的[衔接说明](数据契约衔接说明.md)称"代码仍按 3.0 编写"，那是合并前的旧状态；
-> 现状与本页不符之处以本页和 `scripts/data/_common.py` 的 `SCHEMA_VERSION="3.1"` 为准。
-> 首版范围见[首版清单](首版范围与后续扩展.md)。
-=======
-当前 F 工具常量和部分流程已采用 schema 3.1（工具版本 0.2.0），不是仍在运行 3.0。2026-12-01 B 已发布首批共同模型和正式校验，但 F 代码尚未显式调用，当前仍有字段差异；本轮没有修改或重跑 F 的程序。
+状态：`scripts/data` 已按 3.1 实现（`de4dfb5` 起，工具 0.2.0），并在本地对自造
+dataset 跑通了 B 的 `Dataset.validate`（structure/references/checksums/split
+isolation/provenance 全部通过）。F 的业务质检与 B 的结构校验并列写进报告，
+互不替代；B 不可导入时记 `SCHEMA_VALIDATOR_NOT_AVAILABLE`，不冒充通过。
 
-接入步骤见[数据契约衔接说明](数据契约衔接说明.md)，字段与限制见 [B 数据契约](data-contract.md)；本页其余内容仍描述 F 自有工具行为，不是全部 3.1 准入已经完成的承诺。
-状态：**初版，只在自造 fixture 上验证过**；真实 run 包与 B 的 schema 实现尚未接入。
->>>>>>> Stashed changes
+已知与 B 正式样例的差异已按对接提案对齐：`TargetSpec.launch_info`、
+`root_relative_path`（相对 live 根）、规格完整引用、validation 只放 normal。
+仍未接入：真实 run 包、C 的 `recovery_report.json`；这两项照旧记 `not_checked`。
 
 ## 1 范围与所有权
 
