@@ -855,6 +855,10 @@ def build_run(scenario: dict[str, Any], inputs_root: Path, manifests_root: Path,
         "notes": ("FIXTURE / synthetic only：由 scripts/data/prepare_power.py 在 Windows 生成，"
                   "未启动 Linux 采集器、未加载内核保护、未执行真实系统调用或恢复。"
                   "events 与 outcomes 只是契约形状样例，不是实测证据，不能作为阻断率或恢复结论。"
+                  "decisions.jsonl 是空文件：未启用 Guard（mode=learning），本批没有任何后端裁决；"
+                  "events 里的 open 只是打开意图，不等于 LSM allow，也不等于后续 syscall 成功。"
+                  "inputs/ 是本次输入副本；live 预建文件在 data/inputs/<input_id>/live/，"
+                  "空文件表示“已存在但还没有记录”，不是缺测或采集失败。"
                   f"输入={scenario['input_id']}；缺测/非法记录保留并标记（missing="
                   f"{quality_counts['missing']}, invalid={quality_counts['invalid']}）。"
                   "场景与覆盖见 docs/data-normal.md。"),

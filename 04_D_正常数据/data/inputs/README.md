@@ -38,7 +38,10 @@ data/inputs/<input_id>/
 ```
 
 `live/` 是给 C 的预建初始状态：config/telemetry/logs 三个文件都已存在，场景只做读写，
-不需要新建文件（08 §9.2 的 create 能力留到业务真有需要时再加）。
+不需要新建文件（08 §9.2 的 create 能力留到业务真有需要时再加）。其中
+`live/telemetry/readings.jsonl` 与 `live/logs/collector.log` 是 **0 字节的预建空文件**——
+“文件已存在、还没有记录”，配合其他角色验证“不需要 create 权限”；空不等于缺测，
+缺测是 `readings.jsonl` 里 `quality=missing` 且三个电量为 null 的记录。
 
 ## 字段与数值规则
 

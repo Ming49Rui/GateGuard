@@ -101,10 +101,10 @@ D 负责 04_D 提示词列出的内容：业务输入、正常场景 manifest、
 
 | run_id | 事件 | outcomes | 采集文件 | `checksums.sha256` 的 SHA-256 |
 |---|---|---|---|---|
-| `normal-start-001` | 18 | 9 | 240 条 | `a7d3a8160478c447932372ef0fb441eff5e7b9dbb1a059a6fc02472dd8b0e102` |
-| `normal-restart-001` | 14 | 7 | 24 条 | `634a5774fe75d05bf1392daf0b1a7bbfc50534bd05b24be96905b3998475603e` |
-| `normal-input-switch-001` | 14 | 7 | 24 条 | `9100d7bb0f2fa4e8dd8b050ba1d9604e5bc35ab0aa5e5297583ece261c12af9f` |
-| `normal-holdout-001` | 12 | 6 | 96 条 | `7b1c53044ff488d7b4b1e75e2433c949dca1b91c523a88e542a0e359094ecddb` |
+| `normal-start-001` | 18 | 9 | 240 条 | `6b3341151d11456e85103a34913b95be88c0bfcf723cca920de1e10972ea7e1e` |
+| `normal-restart-001` | 14 | 7 | 24 条 | `fe3199dac1818c54a629b7fce6920f7616ea3e7cfa594ed27140c72af99ab394` |
+| `normal-input-switch-001` | 14 | 7 | 24 条 | `ab20b1fd8975fea9eeec9277880bc629b2b15df4f911545fdd69eb75aa2f5517` |
+| `normal-holdout-001` | 12 | 6 | 96 条 | `ceee60b1c1813a718087e8836d32c6d487ef8ef94d32d9689036ebf5081268fe` |
 
 要点：
 
@@ -114,6 +114,10 @@ D 负责 04_D 提示词列出的内容：业务输入、正常场景 manifest、
   `collection_summary.uncorrelated_count`，不用时间相近硬关联；
 - `final_files.json` 的采集文件 hash 等于**输入 JSONL 前 N 条的字节**，可直接交叉核对
   （缺测/非法行原样保留）；
+- **空文件都是有意为之**：`decisions.jsonl` 为 0 字节是“未启用 Guard”的表示（08 §4、
+  12 §5，原因与 `mode=learning` 写在该包 `metadata.notes`）；输入包 `live/` 下的
+  telemetry/logs 空文件是“已存在但无记录”的预建初态，用来验证不需要 create 权限。
+  空 ≠ 缺测：缺测是 `readings.jsonl` 里 `quality=missing` 且三个电量为 null；
 - 包内 `source/prepare_power.py` pin 住生成器字节；生成器升级后重建会改变
   `checksums.sha256`，必须同步更新本文与 [交接记录](handoffs/D.md) 的 hash。
 

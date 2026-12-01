@@ -10,10 +10,21 @@
 
 | run_id | 场景 | 事件 | 采集条数 | `checksums.sha256` 的 SHA-256 |
 |---|---|---|---|---|
-| `normal-start-001` | 启动 + 持续采样 | 18 | 240 | `a7d3a8160478c447932372ef0fb441eff5e7b9dbb1a059a6fc02472dd8b0e102` |
-| `normal-restart-001` | 停止/重启 | 14 | 24 | `634a5774fe75d05bf1392daf0b1a7bbfc50534bd05b24be96905b3998475603e` |
-| `normal-input-switch-001` | 换输入 | 14 | 24 | `9100d7bb0f2fa4e8dd8b050ba1d9604e5bc35ab0aa5e5297583ece261c12af9f` |
-| `normal-holdout-001` | 独立正常检查 | 12 | 96 | `7b1c53044ff488d7b4b1e75e2433c949dca1b91c523a88e542a0e359094ecddb` |
+| `normal-start-001` | 启动 + 持续采样 | 18 | 240 | `6b3341151d11456e85103a34913b95be88c0bfcf723cca920de1e10972ea7e1e` |
+| `normal-restart-001` | 停止/重启 | 14 | 24 | `fe3199dac1818c54a629b7fce6920f7616ea3e7cfa594ed27140c72af99ab394` |
+| `normal-input-switch-001` | 换输入 | 14 | 24 | `ab20b1fd8975fea9eeec9277880bc629b2b15df4f911545fdd69eb75aa2f5517` |
+| `normal-holdout-001` | 独立正常检查 | 12 | 96 | `ceee60b1c1813a718087e8836d32c6d487ef8ef94d32d9689036ebf5081268fe` |
+
+### 空文件不是失败
+
+四个包里的 `decisions.jsonl` 都是 **0 字节**，这是 08 §4 / 12 §5 的要求：**未启用 Guard
+时 decisions 是空文件**，原因和模式写在 `metadata.json`（`mode=learning`，`notes` 里有
+一句“decisions.jsonl 是空文件：未启用 Guard…本批没有任何后端裁决”）。
+
+同理，`data/inputs/<input_id>/live/telemetry/readings.jsonl` 与 `live/logs/collector.log`
+也是 0 字节的**预建文件**：它们代表“文件已存在、还没有记录”，这样场景只做读写、
+不需要 create 能力（12 §3.2）。空 ≠ 缺测，也不等于采集失败——真正表示缺测的是
+`readings.jsonl` 里 `quality=missing` 且三个电量为 null 的记录。
 
 ## 包内结构
 

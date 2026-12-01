@@ -2,7 +2,7 @@
   "bindings_ref": null,
   "capabilities_ref": null,
   "clock_id": "fixture-clock-d",
-  "code_commit": "eaec62738b23aa5aeafb9b0ee60c24cbaf726097",
+  "code_commit": "5cc5a44",
   "collection_summary": {
     "event_count": 18,
     "lost_count": 0,
@@ -28,7 +28,7 @@
   ],
   "kernel_version": null,
   "mode": "learning",
-  "notes": "FIXTURE / synthetic only：由 scripts/data/prepare_power.py 在 Windows 生成，未启动 Linux 采集器、未加载内核保护、未执行真实系统调用或恢复。events 与 outcomes 只是契约形状样例，不是实测证据，不能作为阻断率或恢复结论。输入=pwr-n1-train-001；缺测/非法记录保留并标记（missing=0, invalid=0）。场景与覆盖见 docs/data-normal.md。",
+  "notes": "FIXTURE / synthetic only：由 scripts/data/prepare_power.py 在 Windows 生成，未启动 Linux 采集器、未加载内核保护、未执行真实系统调用或恢复。events 与 outcomes 只是契约形状样例，不是实测证据，不能作为阻断率或恢复结论。decisions.jsonl 是空文件：未启用 Guard（mode=learning），本批没有任何后端裁决；events 里的 open 只是打开意图，不等于 LSM allow，也不等于后续 syscall 成功。inputs/ 是本次输入副本；live 预建文件在 data/inputs/<input_id>/live/，空文件表示“已存在但还没有记录”，不是缺测或采集失败。输入=pwr-n1-train-001；缺测/非法记录保留并标记（missing=0, invalid=0）。场景与覆盖见 docs/data-normal.md。",
   "os_info": {
     "architecture": "fixture",
     "distribution": "fixture",
@@ -41,7 +41,7 @@
   "source_archive_ref": {
     "id": "D-prepare-power",
     "path": "source/prepare_power.py",
-    "sha256": "420dbe5c7ad3cc0d1a03a5dcf93acb97ee64db35881d2411492c800534cfad5d",
+    "sha256": "66c6ce30e0424aa33abf6c45e406619c1c5668f7f38bcd037dae9c8bbcc6cccc",
     "version": "1"
   },
   "spec_refs": {

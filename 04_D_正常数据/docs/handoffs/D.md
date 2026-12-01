@@ -65,10 +65,10 @@ B/F 的既有测试在默认沙箱下会因为 `tempfile` 目录被拒写而报�
 
 | run_id | `checksums.sha256` 的 SHA-256（F 的 run_ref 用这个） |
 |---|---|
-| `normal-start-001` | `a7d3a8160478c447932372ef0fb441eff5e7b9dbb1a059a6fc02472dd8b0e102` |
-| `normal-restart-001` | `634a5774fe75d05bf1392daf0b1a7bbfc50534bd05b24be96905b3998475603e` |
-| `normal-input-switch-001` | `9100d7bb0f2fa4e8dd8b050ba1d9604e5bc35ab0aa5e5297583ece261c12af9f` |
-| `normal-holdout-001` | `7b1c53044ff488d7b4b1e75e2433c949dca1b91c523a88e542a0e359094ecddb` |
+| `normal-start-001` | `6b3341151d11456e85103a34913b95be88c0bfcf723cca920de1e10972ea7e1e` |
+| `normal-restart-001` | `fe3199dac1818c54a629b7fce6920f7616ea3e7cfa594ed27140c72af99ab394` |
+| `normal-input-switch-001` | `ab20b1fd8975fea9eeec9277880bc629b2b15df4f911545fdd69eb75aa2f5517` |
+| `normal-holdout-001` | `ceee60b1c1813a718087e8836d32c6d487ef8ef94d32d9689036ebf5081268fe` |
 
 规格载荷 hash（与 B 的 `make_demo.py` 输出一致；`business_spec` 的 `962d4c54…`
 与 `learning_constraints.derived_from.sha256` 相符）：

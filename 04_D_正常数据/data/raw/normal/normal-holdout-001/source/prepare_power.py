@@ -601,9 +601,17 @@ def cmd_manifests(args: argparse.Namespace) -> int:
     if not source.is_dir() or not (source / "business_spec.json").is_file():
         fail(f"找不到规格载荷来源 {source}；先运行 B 的 make_demo.py 生成 fixture 规格，"
              f"或用 --specs-from 指定目录")
-    # 先把规格字节读进内存，才能在 --force 清空目标目录后原样写回
+    # 先把规格字节读进内存，才能在重建时先清空目标目录再原样写回
     spec_bytes = {name: (source / f"{name}.json").read_bytes() for name in SPEC_IDS}
-    prepare_dir(manifests_root, args.force, "正常场景目录")
+    # 只清理本工具自己的产物，保留目录里的 README.md 等人工文件
+    manifests_root.mkdir(parents=True, exist_ok=True)
+    existing = list(manifests_root.glob("scenario-*.json"))
+    if existing and not args.force:
+        fail(f"正常场景目录已有 {len(existing)} 个 manifest：{show(manifests_root)}；"
+             f"确认要重建时加 --force")
+    shutil.rmtree(manifests_root / "specs", ignore_errors=True)
+    for path in existing:
+        path.unlink()
     for name, payload in spec_bytes.items():
         write_file(manifests_root / "specs" / f"{name}.json", payload)
 
@@ -616,7 +624,13 @@ def cmd_manifests(args: argparse.Namespace) -> int:
               f"records={final_record_count(scenario)}")
 
     workloads_root = Path(args.workloads_root)
-    prepare_dir(workloads_root, args.force, "workload 目录")
+    workloads_root.mkdir(parents=True, exist_ok=True)
+    existing_workloads = list(workloads_root.glob("workload-*.json"))
+    if existing_workloads and not args.force:
+        fail(f"workload 目录已有 {len(existing_workloads)} 个配置：{show(workloads_root)}；"
+             f"确认要重建时加 --force")
+    for path in existing_workloads:
+        path.unlink()
     for scenario in SCENARIOS.values():
         write_file(workloads_root / f"workload-{scenario['run_id']}.json", json_bytes(workload_of(scenario)))
     print(f"[manifests] workload 配置 -> {show(workloads_root)}")
@@ -841,6 +855,10 @@ def build_run(scenario: dict[str, Any], inputs_root: Path, manifests_root: Path,
         "notes": ("FIXTURE / synthetic only：由 scripts/data/prepare_power.py 在 Windows 生成，"
                   "未启动 Linux 采集器、未加载内核保护、未执行真实系统调用或恢复。"
                   "events 与 outcomes 只是契约形状样例，不是实测证据，不能作为阻断率或恢复结论。"
+                  "decisions.jsonl 是空文件：未启用 Guard（mode=learning），本批没有任何后端裁决；"
+                  "events 里的 open 只是打开意图，不等于 LSM allow，也不等于后续 syscall 成功。"
+                  "inputs/ 是本次输入副本；live 预建文件在 data/inputs/<input_id>/live/，"
+                  "空文件表示“已存在但还没有记录”，不是缺测或采集失败。"
                   f"输入={scenario['input_id']}；缺测/非法记录保留并标记（missing="
                   f"{quality_counts['missing']}, invalid={quality_counts['invalid']}）。"
                   "场景与覆盖见 docs/data-normal.md。"),
