@@ -1,0 +1,12 @@
+{
+  "service_id": "collector",
+  "instance_id": "collector-REPLACE-WITH-RUN-ID",
+  "cgroup_path": "/sys/fs/cgroup/gateguard/collector-REPLACE-WITH-RUN-ID",
+  "cgroup_id": null,
+  "pid": null,
+  "launch_info": {
+    "launcher": "systemd:gateguard-collector.service",
+    "live_root": "/home/ubuntu/gg-sandbox/mnt/live",
+    "evidence_kind": "real"
+  }
+}

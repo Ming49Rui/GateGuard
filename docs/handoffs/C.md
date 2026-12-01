@@ -40,8 +40,16 @@
   - `deploy/demo.sh` 准备临时 live + fixture run，可选启动只读面板。
 - 恢复状态机本地骨架：`src/gateguard/response/state.py`。
   - 按 08 的 detected→...→restored/failed/rescue_required 校验迁移；
-  - 只是本地脚手架，不是 B 的 Incident/RecoveryReport 正式模型；
-  - CLI 的 `incident recover/status` 仍是占位。
+  - 只是本地脚手架，不是 B 的 Incident/RecoveryReport 正式模型。
+- 恢复 job 编排：`src/gateguard/response/service.py`。
+  - `Response.recover` 按 `request_id` 幂等，写 `*.json` job；
+  - 七步计划全部 `blocked`，错误为 `CAPABILITY_UNSUPPORTED`；
+  - CLI `incident recover --state-dir ...` 默认 dry-run，`incident status` 可查；
+  - `--execute` 仍返回 3，不执行破坏操作。
+- 规格装配：`scripts/assemble_specs.py` + `docs/notes/C-spec-assembly.md`。
+  - 从 `collector-v2/spec_refs.json` 校验 sha256，复制 specs/ 和 basis/，写 `assembly.json`。
+- 真实 TargetSpec 模板：`examples/power_gateway/target.real.template.json` + `docs/notes/C-target-registration.md`。
+- 沙箱登记说明：`docs/notes/C-sandbox-registration.md`；`baseline.json` 由 `setup_sandbox.sh` 生成，不提交。
 
 ## 已验证
 - `python -m pytest -q`：C 的测试全部通过（同时收集到 B 的测试）。
@@ -52,6 +60,8 @@
 - 只读面板：`GET /` 200，`GET /healthz` 200，`POST /` 405。
 - `deploy/render_units.sh` 能渲染三个 unit；guard unit 因 A 的可执行文件不存在，`systemd-analyze verify` 报缺失，符合预期。
 - `deploy/install.sh` render-only 正常；`deploy/rescue.sh` 只打印计划并返回 3；`deploy/demo.sh --no-serve` 生成 `fixture_ok` run。
+- `scripts/assemble_specs.py` 对 `collector-v2` 的 refs 校验通过并生成 `assembly.json`。
+- `incident recover` 默认 dry-run 生成 `blocked` job；`incident status` 可查；`--execute` 返回 3。
 - 恢复状态机测试：正常路径 8 步到 restored；跳步被拒绝；failed→rescue_required 可用。
 - 分支已合并最新 `main`（`db97ec7`），当前为 `c/collector-fixture-panel`。
 - 所有运行均为 fixture；没有真实进程、cgroup、syscall 或内核拦截。
@@ -77,7 +87,7 @@
 - `scenario run` 是 C 的 fixture driver，不是 A 的真实 Collector；真实事件、cgroup、errno、clock 仍需 A。
 - `mode=enforcing` 明确返回 `CAPABILITY_UNSUPPORTED`，没有 Guard 安装/执行。
 - `policy install` 仍返回 `CAPABILITY_UNSUPPORTED`；B compile 未接 ABI。
-- `incident recover/status` 仍是占位；`Incident`/`RecoveryReport` 尚未有 B 正式模型。
+- `incident recover/status` 现在只做 job 计划/查询，状态为 `blocked`；真实恢复仍等 B 的 `Incident`/`RecoveryReport` 和 A 的 freeze/terminate。
 - Btrfs 恢复只做了快照克隆验证，没有停服/切卷/重绑定/健康检查闭环。
 - 只读面板、systemd unit、部署脚本已有骨架；真实安装/enable、真实恢复报告尚未完成。
 - 真实 cgroup 路径/ID、可信 launcher 未与 A 对齐。
