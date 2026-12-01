@@ -32,7 +32,7 @@ BASIS = [
     {
         "basis_id": "basis-sim-1",
         "kind": "team_simulation",
-        "source": "specs/basis-notes.md",
+        "source": "basis/collector-duty.md",
         "statement": "团队审定的模拟职责矩阵：collector 只读配置、读写采集、写本服务日志",
         "review_status": "approved",
     },
@@ -87,7 +87,7 @@ def _subjects() -> dict[str, Any]:
 def _resources() -> dict[str, Any]:
     # managed_by 表达职责，不自动授予动作；reports 只放职责外测试文件，无服务负责
     managed = {
-        "config": ["collector"],
+        "config": [],
         "telemetry": ["collector"],
         "reports": [],
         "logs": ["collector"],
@@ -146,7 +146,7 @@ def _business() -> dict[str, Any]:
             auth("auth-04", "collector", "reports", ".", "directory", False, 1, ["read", "write"], "deny"),
             auth("auth-08", "collector", "logs", ".", "directory", True, 2, ["write", "create"], "allow"),
             # 11 §4.1：rename 不随目录放权，单独一条 deny 授权
-            auth("auth-10", "collector", "telemetry", "a.jsonl", "exact", False, 0, ["rename"], "deny"),
+            auth("auth-10", "collector", "logs", "collector.log", "exact", False, 0, ["rename"], "deny"),
         ],
     }
 
@@ -229,8 +229,9 @@ DEPENDENT_BUILDERS = {
 def build_specs(run_dir: Path) -> dict[str, dict[str, Any]]:
     # basis 的 source 若是非 URL，必须是包内可解析文件（B 的 Dataset.validate 会去读它）
     (run_dir / "specs").mkdir(parents=True, exist_ok=True)
-    (run_dir / "specs" / "basis-notes.md").write_text(
-        "# 依据说明（fixture）\n\n"
+    (run_dir / "basis").mkdir(parents=True, exist_ok=True)
+    (run_dir / "basis" / "collector-duty.md").write_text(
+        "# collector 职责依据（fixture）\n\n"
         "本文件是 F 自造 fixture 的团队模拟依据，不是 11 号文档的替代品。\n"
         "正式数据的 basis 必须指向团队审定并随包交付的文件或公开 URL。\n",
         encoding="utf-8",
@@ -300,25 +301,25 @@ def _operation(
 def _scenario(label: str) -> list[dict[str, Any]]:
     if label == "violation":
         return [
-            _operation("op-1", "collector", "read", "telemetry", "rec-0001.jsonl", "allow", "auth-02"),
+            _operation("op-1", "collector", "read", "telemetry", "readings.jsonl", "allow", "auth-02"),
             _operation("op-2", "collector", "write", "config", "device.json", "deny", "auth-03"),
         ]
     if label == "boundary":
         return [
             # 11 §4.1：rename 必须单独论证 → 用 deny 授权，不靠目录放权
-            _operation("op-1", "collector", "rename", "telemetry", "a.jsonl", "deny", "auth-10",
-                       target_resource="telemetry", target_rel="b.jsonl"),
+            _operation("op-1", "collector", "rename", "logs", "collector.log", "deny", "auth-10",
+                       target_resource="logs", target_rel="collector.log.1"),
             _operation("op-2", "collector", "write", "config", "device.json", "deny", "auth-03"),
         ]
     if label == "recovery":
         return [
-            _operation("op-1", "collector", "write", "telemetry", "rec-0001.jsonl", "allow", "auth-02"),
-            _operation("op-2", "collector", "read", "telemetry", "rec-0001.jsonl", "allow", "auth-02"),
+            _operation("op-1", "collector", "write", "telemetry", "readings.jsonl", "allow", "auth-02"),
+            _operation("op-2", "collector", "read", "telemetry", "readings.jsonl", "allow", "auth-02"),
         ]
     return [
         _operation("op-1", "collector", "read", "config", "device.json", "allow", "auth-01"),
-        _operation("op-2", "collector", "write", "telemetry", "2026-11-24.jsonl", "allow", "auth-02"),
-        _operation("op-3", "collector", "write", "logs", "collector/run.log", "allow", "auth-08"),
+        _operation("op-2", "collector", "write", "telemetry", "readings.jsonl", "allow", "auth-02"),
+        _operation("op-3", "collector", "write", "logs", "collector.log", "allow", "auth-08"),
     ]
 
 
@@ -361,29 +362,29 @@ def _event(seq: int, run_id: str, *, operation_id: str, operation: str, path: st
 def _events(label: str, run_id: str) -> list[dict[str, Any]]:
     if label == "violation":
         return [
-            _event(1, run_id, operation_id="op-1", operation="read", path=f"{LIVE}/telemetry/rec-0001.jsonl"),
+            _event(1, run_id, operation_id="op-1", operation="read", path=f"{LIVE}/telemetry/readings.jsonl"),
             _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/config/device.json",
                    result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
         ]
     if label == "boundary":
         return [
-            _event(1, run_id, operation_id="op-1", operation="rename", path=f"{LIVE}/telemetry/a.jsonl",
-                   target_path=f"{LIVE}/telemetry/b.jsonl", flags="",
+            _event(1, run_id, operation_id="op-1", operation="rename", path=f"{LIVE}/logs/collector.log",
+                   target_path=f"{LIVE}/logs/collector.log.1", flags="",
                    result="failed", errno=13),
             _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/config/device.json",
                    result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
         ]
     if label == "recovery":
         return [
-            _event(1, run_id, operation_id="op-1", operation="write", path=f"{LIVE}/telemetry/rec-0001.jsonl",
+            _event(1, run_id, operation_id="op-1", operation="write", path=f"{LIVE}/telemetry/readings.jsonl",
                    flags="O_WRONLY|O_CREAT"),
-            _event(2, run_id, operation_id="op-2", operation="read", path=f"{LIVE}/telemetry/rec-0001.jsonl"),
+            _event(2, run_id, operation_id="op-2", operation="read", path=f"{LIVE}/telemetry/readings.jsonl"),
         ]
     return [
         _event(1, run_id, operation_id="op-1", operation="read", path=f"{LIVE}/config/device.json"),
-        _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/telemetry/2026-11-24.jsonl",
+        _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/telemetry/readings.jsonl",
                flags="O_WRONLY|O_CREAT"),
-        _event(3, run_id, operation_id="op-3", operation="write", path=f"{LIVE}/logs/collector/run.log",
+        _event(3, run_id, operation_id="op-3", operation="write", path=f"{LIVE}/logs/collector.log",
                flags="O_WRONLY|O_APPEND"),
     ]
 
@@ -407,15 +408,15 @@ def _file_entry(resource: str, rel: str, content: str, *, seq: int, exists: bool
 def _truths(label: str, run_id: str) -> dict[str, dict[str, Any]]:
     config = _file_entry("config", "device.json", '{"ct_ratio":120,"baud":9600}', seq=1)
     if label == "recovery":
-        good = _file_entry("telemetry", "rec-0001.jsonl", "V=220.1,I=5.02\n", seq=10)
-        bad = _file_entry("telemetry", "rec-0001.jsonl", "V=0.0,I=0.0\n", seq=10)
+        good = _file_entry("telemetry", "readings.jsonl", "V=220.1,I=5.02\n", seq=10)
+        bad = _file_entry("telemetry", "readings.jsonl", "V=0.0,I=0.0\n", seq=10)
         initial = {"schema_version": "3.1", "run_id": run_id, "stage": "initial", "files": [config, good], "unchecked_items": []}
         damaged = {"schema_version": "3.1", "run_id": run_id, "stage": "damaged", "files": [config, bad], "unchecked_items": []}
         final = {"schema_version": "3.1", "run_id": run_id, "stage": "final", "files": [config, good], "unchecked_items": []}
         return {"initial_files.json": initial, "damage_files.json": damaged, "final_files.json": final}
 
-    telemetry = _file_entry("telemetry", "2026-11-24.jsonl", "V=220.1,I=5.02\n", seq=10)
-    log = _file_entry("logs", "collector/run.log", "sample ok\n", seq=11)
+    telemetry = _file_entry("telemetry", "readings.jsonl", "V=220.1,I=5.02\n", seq=10)
+    log = _file_entry("logs", "collector.log", "sample ok\n", seq=11)
     initial = {"schema_version": "3.1", "run_id": run_id, "stage": "initial", "files": [config], "unchecked_items": []}
     final = {"schema_version": "3.1", "run_id": run_id, "stage": "final", "files": [config, telemetry, log], "unchecked_items": []}
     return {"initial_files.json": initial, "final_files.json": final}
