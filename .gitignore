@@ -1,6 +1,7 @@
 # Local authoring previews and temporary evidence
 preview/
 tmp/
+deploy/generated/
 
 # Python and local editors
 .venv/

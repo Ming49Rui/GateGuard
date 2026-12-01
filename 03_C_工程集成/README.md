@@ -21,3 +21,24 @@
 实现文件按 00 的所有权放入共享工程，个人目录留任务笔记。共同字段交 B 汇总、根依赖交 C。组长审核岗位表、规则和结论，不由辅助任务替代。交接写 `docs/handoffs/C.md`，记录文件、实际命令/结果、未测/不支持项和下一角色输入。
 
 当前文档是开发目标。以后新增模块先说明需求、接口影响和验收，再更新范围与任务，不以文档存在宣称功能完成。
+
+## C 代码入口（给组员）
+
+C 的代码按 00 的所有权放在仓库根，不复制到本目录；从这里直接点：
+
+| 内容 | 路径 |
+|---|---|
+| 模拟 collector / health | [src/gateguard/gateway.py](../src/gateguard/gateway.py) |
+| fixture ScenarioRunner | [src/gateguard/scenario.py](../src/gateguard/scenario.py) |
+| CLI | [src/gateguard/cli.py](../src/gateguard/cli.py) |
+| 只读面板 | [src/gateguard/web/](../src/gateguard/web/) |
+| 恢复状态机骨架 | [src/gateguard/response/state.py](../src/gateguard/response/state.py) |
+| 模拟网关包装 | [examples/power_gateway/](../examples/power_gateway/) |
+| 沙箱/预建脚本 | [scripts/setup_sandbox.sh](../scripts/setup_sandbox.sh)、[scripts/setup_live_tree.sh](../scripts/setup_live_tree.sh) |
+| systemd/部署 | [deploy/](../deploy/) |
+| C 测试 | [tests/](../tests/) |
+| 交接记录 | [docs/handoffs/C.md](../docs/handoffs/C.md) |
+
+当前分支：`c/collector-fixture-panel`。  
+当前状态：fixture collector/scenario/panel 可跑；真实 Collector、cgroup、enforcing 和恢复仍等 A/B 接口。
+
