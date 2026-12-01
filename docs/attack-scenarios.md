@@ -140,7 +140,7 @@ V-01/V-02 的两处特殊处理（依 [B→E 修正说明](notes/B-E-authorizati
 | BusinessSpec 的 `authorization_id` 与完整 `spec_refs` | B + 组长 | **已发布并审批**：`collector-v2`（`collector-duty` v2、`approved`、12 条授权、15 场景对照、发布基线 `1e83453`），见 [E 权限依据交接](E_权限依据交接.md) |
 | 独立规格包自检 | B | `02_B_策略引擎/validate_specs.py` 已提供；预期 status=passed、12 授权、15 对照；退出 2 表示有错 |
 | `scenario run` 入口、TargetSpec（含 `launch_info`）、沙箱与预建文件 | C | 入口已交付但仅 fixture（`enforcing` 返回 `CAPABILITY_UNSUPPORTED`）；`TargetSpec` 样例 `cgroup_id`/`pid` 为 null、`launcher=C-fixture-driver`；`baseline.json` 无 `sandbox_id` |
-| Capabilities（逐动作支持状态）、打开意图映射、对象/别名解析、R07 用例审阅 | A | 未实测，B-01/B-02/B-03/B-04/B-07 的后端定论待此 |
+| Capabilities（逐动作支持状态）、打开意图映射、对象/别名解析、R07 用例审阅 | A | `Guard.capabilities()` 已按 `B-install-1` 实现：`read`/`write` 为 supported，`open`/`rename`/`truncate`/`mmap_write` 在 `unsupported_actions`；正式记录尚未落盘。逐场景映射见 [manifest 索引第「能力映射」节](../data/manifests/README.md) |
 | 质检/划分工具与 fixture 结构 | F | [测试计划](test-plan.md) 与 3.1 处理代码已就绪 |
 
 ## 6 当前状态与未测项
