@@ -96,7 +96,8 @@
 
 ## 未完成 / 不能声称
 - `scenario run` 是 C 的 fixture driver，不是 A 的真实 Collector；真实事件、cgroup、errno、clock 仍需 A。
-- `mode=enforcing` 明确返回 `PRECONDITION_FAILED`，没有 Guard 安装/执行；当前卡在 B 的 `Policy.compile` 尚未返回 PolicyBundle，不能用 fixture bundle 冒充真实安装。
+- `--mode enforcing` 仍不直接执行；`policy install` 已接 B `Policy.compile` + A `Guard.prepare_install/install/set_mode`，需要同一轮 approved Profile + real Capabilities/Bindings。
+- `GuardAdapter` 见 `src/gateguard/enforcing.py`，使用说明 `docs/notes/C-guard-adapter.md`；不使用 fixture profile/bundle。
 - `policy install` 仍返回 `CAPABILITY_UNSUPPORTED`；B compile 未接 ABI。
 - `incident recover/status` 现在只做 job 计划/查询，状态为 `blocked`；真实恢复仍等 B 的 `Incident`/`RecoveryReport` 和 A 的 freeze/terminate。
 - Btrfs 恢复只做了快照克隆验证，没有停服/切卷/重绑定/健康检查闭环。
