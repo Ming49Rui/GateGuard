@@ -132,6 +132,40 @@ fixture 每次重建 hash 会变，故不在本文粘贴固定值。
 - **组长**：批准 BusinessSpec（`approval.status` 改 `approved`，填 reviewer/reviewed_at）。
 - **D**：normal 包本身合格；如需补，只要 `evidence_kind=real` 的那次真实采集。
 
+## 5.3 首批封包记录（g1-first-batch，2026-12-01）
+
+| 项 | 值 |
+|---|---|
+| 包路径 | `data/processed/g1-first-batch/`（生成物，已 gitignore） |
+| 来源 | `04_D_正常数据/data/raw/normal/` 的 4 个 normal 包 |
+| 划分 | train 2（family-normal-lifecycle）/ validation 1（holdout）/ test 1（input-switch） |
+| 内容 | `dataset.json`、`splits.json`、`quality_report.json`、两个视图、`runs/`、`normalized/`、`specs/`、`basis/`、`inputs/`、`checksums.sha256`（89 个文件，0.69 MB） |
+| F 自检 | `validate.py --dataset` 全项 passed；`--gate` 7 passed + 2 not_checked |
+| B 校验 | `Dataset.validate` = **passed** |
+| 指标 | `artifacts/g1-first-batch-metrics.{json,md}`（同内容已写在下表） |
+
+三类指标分别报告（规范 §7.2 / B 的反馈要求）：
+
+| 类别 | 结果 | 说明 |
+|---|---|---|
+| 正常业务是否受影响 | **measured：误拒 0/29** | 29 个动作全部 `allow` 真值，无拒绝 |
+| 职责外操作是否被实际阻断 | **N/A（0/0）** | 本批无 `deny` 真值动作；`decisions.jsonl` 全空，没有 Guard 裁决 |
+| 未测 / 不支持场景 | **未覆盖：violation、boundary、recovery** | 对应指标记 N/A 或 not_checked；无 `unsupported` 动作 |
+| 恢复耗时与合法损失 | **not_checked** | 无 recovery run，也没有 `recovery_report.json` |
+
+复现命令：
+
+```powershell
+python scripts/data/split.py --raw 04_D_正常数据/data/raw --out data/processed/g1-first-batch `
+    --dataset-id g1-first-batch --version 1 `
+    --test-family family-normal-input-switch --validation-family family-normal-holdout --force
+python scripts/data/validate.py --gate data/processed/g1-first-batch
+python scripts/data/summarize.py --dataset data/processed/g1-first-batch `
+    --out artifacts/g1-first-batch-metrics.json --markdown artifacts/g1-first-batch-metrics.md
+```
+
+注意：指标文件不放进 dataset 目录，否则会破坏 `checksums.sha256` 的覆盖范围。
+
 ## 6 下一角色需要提供什么
 
 - **B**：3.1 官方 fixture（有效/无效各一组）、`Dataset.validate`、正式 specs 与 hash。
