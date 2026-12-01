@@ -240,6 +240,8 @@ def cmd_scenario_run(args: argparse.Namespace) -> int:
             out_dir=args.out,
             target_path=args.target,
             mode=args.mode,
+            collector_role=args.collector_role,
+            comparison_id=args.comparison_id,
         )
     except Exception as exc:  # noqa: BLE001 - map known contract errors
         code = getattr(exc, "code", "INTERNAL_ERROR")
@@ -378,6 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", required=True)
     run.add_argument("--target", default="examples/power_gateway/target.json")
     run.add_argument("--mode", choices=("control", "fixture", "enforcing"), default="control")
+    run.add_argument("--collector-role", choices=("D", "E"), default="D")
+    run.add_argument("--comparison-id", help="pair control/enforcing runs; null when omitted")
     run.set_defaults(func=cmd_scenario_run)
 
     incident = sub.add_parser("incident", help="recovery jobs (plan/status; execution requires A/B)")

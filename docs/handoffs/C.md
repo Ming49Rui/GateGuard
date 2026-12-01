@@ -24,7 +24,7 @@
   - 所有主机观察标 `evidence_kind=fixture`、`source=C-fixture-driver`，不宣称真实。
 - CLI：
   - `preflight`、`gateway sample/health`；
-  - `scenario run --manifest --out --target --mode control|fixture`；
+  - `scenario run --manifest --out --target --mode control|fixture --collector-role D|E --comparison-id ...`；
   - `dataset validate`（B `Dataset.validate`）；
   - `policy explain/validate/learn`（B API）；
   - `web serve --run --profile --host 127.0.0.1 --port`；
@@ -63,6 +63,7 @@
 - `deploy/install.sh` render-only 正常；`deploy/rescue.sh` 只打印计划并返回 3；`deploy/demo.sh --no-serve` 生成 `fixture_ok` run。
 - `scripts/assemble_specs.py` 对 `collector-v2` 的 refs 校验通过并生成 `assembly.json`。
 - `scripts/register_target.py` 已在 VM 的会话 cgroup 上试跑：能读 `/proc/<pid>/cgroup`，用 `name_to_handle_at()` 得到 `cgroup_id`，并写出 `evidence_kind=real` 的 TargetSpec；这不是 collector 的专用 cgroup，只证明登记路径可用。
+- `scenario run --collector-role E --comparison-id comp-1` 实测 metadata 写入 `collector_role=E`、`comparison_id=comp-1`。
 - `incident recover` 默认 dry-run 生成 `blocked` job；`incident status` 可查；`--execute` 返回 3。
 - 恢复状态机测试：正常路径 8 步到 restored；跳步被拒绝；failed→rescue_required 可用。
 - 分支已合并最新 `main`（`db97ec7`），当前为 `c/collector-fixture-panel`。
@@ -87,7 +88,7 @@
 
 ## 未完成 / 不能声称
 - `scenario run` 是 C 的 fixture driver，不是 A 的真实 Collector；真实事件、cgroup、errno、clock 仍需 A。
-- `mode=enforcing` 明确返回 `CAPABILITY_UNSUPPORTED`，没有 Guard 安装/执行。
+- `mode=enforcing` 明确返回 `PRECONDITION_FAILED`，没有 Guard 安装/执行；当前卡在 B 的 `Policy.compile` 尚未返回 PolicyBundle，不能用 fixture bundle 冒充真实安装。
 - `policy install` 仍返回 `CAPABILITY_UNSUPPORTED`；B compile 未接 ABI。
 - `incident recover/status` 现在只做 job 计划/查询，状态为 `blocked`；真实恢复仍等 B 的 `Incident`/`RecoveryReport` 和 A 的 freeze/terminate。
 - Btrfs 恢复只做了快照克隆验证，没有停服/切卷/重绑定/健康检查闭环。

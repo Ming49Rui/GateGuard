@@ -21,7 +21,7 @@ def test_web_rejects_non_loopback(tmp_path, capsys):
     assert "PRECONDITION_FAILED" in capsys.readouterr().out
 
 
-def test_scenario_enforcing_is_unsupported(tmp_path, capsys):
+def test_scenario_enforcing_is_precondition_failure(tmp_path, capsys):
     manifest = tmp_path / "manifest.json"
     manifest.write_text("{}", encoding="utf-8")
     out = tmp_path / "out"
@@ -40,8 +40,8 @@ def test_scenario_enforcing_is_unsupported(tmp_path, capsys):
             "enforcing",
         ]
     )
-    assert code == 3
-    assert "CAPABILITY_UNSUPPORTED" in capsys.readouterr().out
+    assert code == 4
+    assert "PolicyBundle" in capsys.readouterr().out
 
 
 def test_incident_recover_dry_run_and_status(tmp_path, capsys):
