@@ -2,7 +2,7 @@
   "bindings_ref": null,
   "capabilities_ref": null,
   "clock_id": "fixture-clock-d",
-  "code_commit": "5cc5a44",
+  "code_commit": "085a7f8",
   "collection_summary": {
     "event_count": 18,
     "lost_count": 0,
@@ -41,7 +41,7 @@
   "source_archive_ref": {
     "id": "D-prepare-power",
     "path": "source/prepare_power.py",
-    "sha256": "66c6ce30e0424aa33abf6c45e406619c1c5668f7f38bcd037dae9c8bbcc6cccc",
+    "sha256": "60bb8ce1358a44f9f49c2fe84f8ca35793a427914e074515649a2f46c15dc08e",
     "version": "1"
   },
   "spec_refs": {

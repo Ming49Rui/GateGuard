@@ -884,22 +884,36 @@ def build_run(scenario: dict[str, Any], inputs_root: Path, manifests_root: Path,
     }
 
 
+def write_payload(path: Path, payload: bytes) -> None:
+    """写包内载荷并拒绝 CRLF。
+
+    checksums.sha256 与文件事实 hash 都按原始字节计算，而 git 的 text 规范化会把
+    CRLF 换行改成 LF；一旦包里有 CRLF，别人克隆后校验就会失败。这里直接在写入时
+    拦下来，比事后再发现便宜。
+    """
+    if b"\r" in payload:
+        fail(f"载荷含 CR，换行会被 git 规范化并破坏 checksum：{show(path)}")
+    write_file(path, payload)
+
+
 def write_run(bundle: dict[str, Any], run_dir: Path, specs_source: Path) -> Path:
     run_dir.mkdir(parents=True, exist_ok=True)
-    write_file(run_dir / "events.jsonl", jsonl_bytes(bundle["events"]))
-    write_file(run_dir / "decisions.jsonl", b"")  # 未启用 Guard：空文件，原因见 metadata.notes
-    write_file(run_dir / "outcomes.jsonl", jsonl_bytes(bundle["outcomes"]))
-    write_file(run_dir / "manifest.json", json_bytes(bundle["manifest"]))
-    write_file(run_dir / "metadata.json", json_bytes(bundle["metadata"]))
-    write_file(run_dir / "initial_files.json", json_bytes(bundle["initial"]))
-    write_file(run_dir / "final_files.json", json_bytes(bundle["final"]))
+    write_payload(run_dir / "events.jsonl", jsonl_bytes(bundle["events"]))
+    write_payload(run_dir / "decisions.jsonl", b"")  # 未启用 Guard：空文件，原因见 metadata.notes
+    write_payload(run_dir / "outcomes.jsonl", jsonl_bytes(bundle["outcomes"]))
+    write_payload(run_dir / "manifest.json", json_bytes(bundle["manifest"]))
+    write_payload(run_dir / "metadata.json", json_bytes(bundle["metadata"]))
+    write_payload(run_dir / "initial_files.json", json_bytes(bundle["initial"]))
+    write_payload(run_dir / "final_files.json", json_bytes(bundle["final"]))
     # 规格载荷、依据文档与源码归档随包交付，hash 由引用核验
     for name in SPEC_IDS:
-        write_file(run_dir / "specs" / f"{name}.json", (specs_source / f"{name}.json").read_bytes())
-    write_file(run_dir / BASIS_DOC, (REPO / "docs" / "B-permissions.md").read_bytes())
-    write_file(run_dir / "source" / "prepare_power.py", Path(__file__).read_bytes())
-    write_file(run_dir / "inputs" / "readings.jsonl", bundle["input_jsonl"])
-    write_file(run_dir / "inputs" / "device.json", bundle["device"])
+        write_payload(run_dir / "specs" / f"{name}.json", (specs_source / f"{name}.json").read_bytes())
+    # 依据文档来自 docs/B-permissions.md；该文件在工作区是 CRLF，统一成 LF 后再入包
+    write_payload(run_dir / BASIS_DOC,
+                  (REPO / "docs" / "B-permissions.md").read_bytes().replace(b"\r\n", b"\n"))
+    write_payload(run_dir / "source" / "prepare_power.py", Path(__file__).read_bytes())
+    write_payload(run_dir / "inputs" / "readings.jsonl", bundle["input_jsonl"])
+    write_payload(run_dir / "inputs" / "device.json", bundle["device"])
     write_checksums(run_dir)
     return run_dir
 
@@ -910,15 +924,38 @@ def cmd_runs(args: argparse.Namespace) -> int:
     raw_root = Path(args.raw_root)
     if not (manifests_root / "specs" / "business_spec.json").is_file():
         fail("缺少规格载荷；先运行 manifests")
+    index: list[dict] = []
     for scenario in SCENARIOS.values():
         run_dir = raw_root / scenario["run_id"]
         prepare_dir(run_dir, args.force, f"run 包 {scenario['run_id']}")
         bundle = build_run(scenario, inputs_root, manifests_root, args.code_commit)
         write_run(bundle, run_dir, manifests_root / "specs")
+        index.append({
+            "run_id": scenario["run_id"],
+            "label": "normal",
+            "family_id": scenario["family_id"],
+            "comparison_id": None,
+            "input_id": scenario["input_id"],
+            "event_count": len(bundle["events"]),
+            "outcome_count": len(bundle["outcomes"]),
+            "telemetry_records": bundle["records"],
+            "quality_counts": bundle["quality_counts"],
+            # F 的 run_ref.sha256 用这个值（run 包 checksums.sha256 的字节 hash）
+            "checksums_sha256": sha256_bytes((run_dir / "checksums.sha256").read_bytes()),
+        })
         print(f"[runs] {scenario['run_id']}: {len(bundle['events'])} 事件 / "
               f"{len(bundle['outcomes'])} 结果 / 采集文件 {bundle['records']} 条 "
               f"(missing={bundle['quality_counts']['missing']}, invalid={bundle['quality_counts']['invalid']}) "
               f"-> {show(run_dir)}")
+    # 单一权威 hash 清单：文档只引用它，避免每次重建都要手改多处
+    write_file(raw_root / "index.json", json_bytes({
+        "schema_version": SCHEMA_VERSION,
+        "generated_by": f"{GENERATOR}-{TOOL_VERSION}",
+        "note": ("这些是 fixture run 包；checksums_sha256 是各包 checksums.sha256 的字节 hash，"
+                 "重建后可能变化，文档以本文件为准。evidence_kind=fixture，不是 Linux 实测。"),
+        "runs": index,
+    }))
+    print(f"[runs] hash 清单 -> {show(raw_root / 'index.json')}")
     return EXIT_OK
 
 
