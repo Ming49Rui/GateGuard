@@ -1,0 +1,163 @@
+{
+ "schema_version": "3.1",
+ "contract_version": "B-install-1",
+ "evidence_kind": "real",
+ "capability_id": "cap:joint-20261201-231820",
+ "observed_at": "2026-12-01T15:18:21Z",
+ "host": {
+  "boot_id": "a1ba18f7-6aaa-4821-8f3a-b7f6d260bb52",
+  "distribution": "Ubuntu",
+  "distribution_version": "24.04",
+  "architecture": "x86_64",
+  "kernel_release": "7.0.0-43-generic",
+  "lsm": [
+   "lockdown",
+   "capability",
+   "landlock",
+   "yama",
+   "apparmor",
+   "bpf",
+   "ima",
+   "evm"
+  ],
+  "tool_versions": {
+   "python": "3.12.3",
+   "clang": "18.1.3",
+   "libbpf": null,
+   "bpftool": "7.7.0"
+  }
+ },
+ "backend": "bpf_lsm",
+ "map_abi_version": 1,
+ "actions": {
+  "write": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:guard-e2e",
+     "version": "1",
+     "path": "evidence/guard-e2e.txt",
+     "sha256": "1714a832d7b1ac96fea2baa45f5b79c4b64a9e7f5d5032513beb562dd559f6c9"
+    },
+    {
+     "id": "evidence:demo3-hash-key",
+     "version": "1",
+     "path": "evidence/demo3-hash-key.txt",
+     "sha256": "a354c4559cd134de7a6a5359c46e39f33b21c7aab8288e00965c43daa01ccf11"
+    },
+    {
+     "id": "evidence:boundary-check",
+     "version": "1",
+     "path": "evidence/boundary-check.txt",
+     "sha256": "3b9ce3b21acfa82fa638e263e5423ed09c1674e69729b86e324ad118120e44c6"
+    }
+   ],
+   "detail": "file_open/file_permission 写拦截端到端验证通过"
+  },
+  "read": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:b-install-1-e2e",
+     "version": "1",
+     "path": "evidence/b-install-1-e2e.txt",
+     "sha256": "c34abf001bcb732670d4265f1497591a61f447175f11d024255015357202ce6f"
+    },
+    {
+     "id": "evidence:guard-e2e",
+     "version": "1",
+     "path": "evidence/guard-e2e.txt",
+     "sha256": "1714a832d7b1ac96fea2baa45f5b79c4b64a9e7f5d5032513beb562dd559f6c9"
+    }
+   ],
+   "detail": "read 保护端到端验证（含 reports 默认拒绝）"
+  }
+ },
+ "checks": {
+  "btf": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:env-probe",
+     "version": "1",
+     "path": "evidence/env-probe.txt",
+     "sha256": "a724712a95f043651d6da9c2858494ca0cc3b7d03982f498b190deb67031f80f"
+    }
+   ],
+   "detail": "BTF=present"
+  },
+  "bpf_lsm": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:env-probe",
+     "version": "1",
+     "path": "evidence/env-probe.txt",
+     "sha256": "a724712a95f043651d6da9c2858494ca0cc3b7d03982f498b190deb67031f80f"
+    },
+    {
+     "id": "evidence:demo1-lsm-deny",
+     "version": "1",
+     "path": "evidence/demo1-lsm-deny.txt",
+     "sha256": "24d6aaac0153b56ac33519ce971c05da7d673ccb1a6bb90bada7a08b95622da1"
+    }
+   ],
+   "detail": "LSM list=lockdown,capability,landlock,yama,apparmor,bpf,ima,evm"
+  },
+  "cgroup_v2": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:env-probe",
+     "version": "1",
+     "path": "evidence/env-probe.txt",
+     "sha256": "a724712a95f043651d6da9c2858494ca0cc3b7d03982f498b190deb67031f80f"
+    }
+   ],
+   "detail": "cgroup.controllers 存在"
+  },
+  "object_resolution": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:guard-e2e",
+     "version": "1",
+     "path": "evidence/guard-e2e.txt",
+     "sha256": "1714a832d7b1ac96fea2baa45f5b79c4b64a9e7f5d5032513beb562dd559f6c9"
+    }
+   ],
+   "detail": "资源根拼接 + inode+dev 对象解析端到端验证"
+  },
+  "atomic_install": {
+   "status": "supported",
+   "evidence_refs": [
+    {
+     "id": "evidence:atomic-install",
+     "version": "1",
+     "path": "evidence/atomic-install.txt",
+     "sha256": "e27a51ece94465dae4703821a7bb4c9ab544faaa49efd4601cd2313d7af1d430"
+    }
+   ],
+   "detail": "同一实例 0→1→0 连续更新、旧代完整、失败不切换，13 项实测通过"
+  }
+ },
+ "limits": {
+  "max_rules": 4096,
+  "max_scope_entries": 4096,
+  "max_path_bytes": 239,
+  "policy_version_bytes": 32
+ },
+ "unsupported_actions": [
+  "open",
+  "create",
+  "remove",
+  "rename",
+  "truncate",
+  "mmap_write",
+  "exec",
+  "connect"
+ ],
+ "limitations": [
+  "object_resolution 仅验证单挂载点；跨挂载/bind mount 未测。"
+ ]
+}

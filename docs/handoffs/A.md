@@ -291,3 +291,55 @@ install 回执: installed=true, map_abi_version=1, generation=1, checksum_verifi
   1. `cgroup/__init__.py` 未导出 `CgroupError`
   2. `_guard_self()` 原用 `endswith` 后缀匹配，会把「自身路径的后缀」误判为自身组；
      改为规范化后**精确相等**比较，自身组的子组仍可正常操作
+
+## 15. 真实联合运行（2026-12-01，响应 B/C 的联调要求）
+
+统一入口：`scripts/run_joint.py`（一次运行完成 P0–P9）。
+
+```
+P0 真实环境   live tree + cgroup + 常驻业务进程
+P1 C 登记     scripts/register_target.py -> 真实 TargetSpec（kernfs id）
+P2 A 能力     Guard.capabilities()（真实探测 + 证据引用）
+P3 真实绑定   mount/资源根/文件对象均来自 stat
+P4 已批 Profile
+P5 B 编译     Policy.compile(profile, caps, binds) -> B-install-1 PolicyBundle
+P6 A 安装     Guard.prepare_install + install -> 后端真实回执
+P7 Collector  真实采集本次运行的 open 事件
+P8 联合验证   四类裁决
+P9 意图关联   打开意图（Collector）与实际读写结果分别保留
+```
+
+### 15.1 实测结果（示例运行）
+
+| 项 | 值 |
+|---|---|
+| 策略版本 | `pv-joint-1` |
+| 绑定 | `binding:joint-<ts>` generation=1 |
+| 安装代次 | install_epoch 递增（真实持久化） |
+| 目标 cgroup | `/sys/gg_joint`，kernfs id 由 C 的登记入口给出 |
+| map ABI | 1 |
+| bundle checksum | 由 B 的 compile 产出，A 侧独立复算一致 |
+
+裁决（7/7 PASS）：
+
+| 用例 | 结果 |
+|---|---|
+| 配置可读不可写 | 读允许 / 写拒绝 |
+| 采集文件按规则 | 读允许 / 写允许 |
+| 本服务日志按规则 | 写允许 |
+| reports 默认拒绝 | 读拒绝 |
+| 范围外系统文件 | 正常访问 |
+
+### 15.2 Collector 与「意图 / 实际结果分离」
+
+- Collector 采集 open 事件，按 flags 判定**打开意图**（read / write / readwrite）。
+- 每个用例另记**实际结果**：退出码、`file_permission` 是否拒绝、目标文件内容是否真的改变。
+- 报告里两者并列保存（`declared_intent` / `collector_evidence.open_intent` / `actual_rc` / `actually_changed` / `intent_result_consistent`），不互相替代。
+
+**已知限制**：一次运行内 Collector 的**意图覆盖为 4/7**（`collector_intent_coverage`）。原因是 ringbuf 由独立线程按 100ms 消费，用例连续执行时后段用例的目标文件事件在读取快照前尚未落盘。采集机制本身正常（单次运行观测到 500+ 事件），覆盖不足属时序问题，联调时可加大用例间隔或改由采集侧落盘后再汇总。
+
+### 15.3 交给 D/E 的接口
+
+- 学习用的读写记录包含：`path`、`open_intent`（来自 flags）、`open_result`（成功/被拒）、`ret`、`flags`。
+- 实际行为依据由 `actual_rc` 与 `actually_changed` 提供，**不是**从意图推断。
+- 归档示例：`evidence/joint-run/`（targetspec / capabilities / bindings / profile / bundle / report）。

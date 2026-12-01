@@ -41,6 +41,7 @@ static int handle_event(void *ctx, void *data, size_t size)
     printf("[事件%d] pid=%u comm=%s path=%s flags=0x%llx ret=%lld (%s)\n",
            event_count, e->pid, e->comm, e->path,
            (unsigned long long)e->flags, (long long)e->ret, res);
+    fflush(stdout);
     return 0;
 }
 
@@ -72,6 +73,7 @@ int main(int argc, char **argv)
     err = bpf_map__update_elem(skel->maps.target_cgroup, &zero, sizeof(zero), &cgid, sizeof(cgid), BPF_ANY);
     if (err) { fprintf(stderr, "Failed to set target cgroup: %d\n", err); goto cleanup; }
     printf("采集目标 cgroup = %llu, 持续 %d 秒\n", (unsigned long long)cgid, duration);
+    fflush(stdout);
 
     err = collector__attach(skel);
     if (err) { fprintf(stderr, "Failed to attach: %d\n", err); goto cleanup; }
@@ -79,6 +81,7 @@ int main(int argc, char **argv)
     rb = ring_buffer__new(bpf_map__fd(skel->maps.events), handle_event, NULL, NULL);
     if (!rb) { fprintf(stderr, "Failed to create ring buffer\n"); goto cleanup; }
     printf("Collector attached, 开始采集...\n");
+    fflush(stdout);
 
     time_t end = time(NULL) + duration;
     while (!stop && time(NULL) < end) {
@@ -87,6 +90,7 @@ int main(int argc, char **argv)
     }
 
     printf("采集结束：共 %d 个事件\n", event_count);
+    fflush(stdout);
 
 cleanup:
     ring_buffer__free(rb);
