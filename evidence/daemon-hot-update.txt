@@ -1,0 +1,24 @@
+# Guard 常驻后端：同实例热更新 / 模式切换 / 边界 验收（2026-12-01）
+# 脚本：scripts/accept_guard.py（在 Linux root 下运行）
+# 结果：PASS=21 FAIL=0
+#
+# 覆盖项：
+#   1 首次安装 p1（config 可读 / logs 可写）：installed，epoch 递增，槽位建立
+#   2 模式切换：learning -> enforcing，MODE_OK 回读核验
+#   3 enforcing 下四资源裁决：
+#       读 config 允许 / 写 config 拒绝 / 写 logs 允许 /
+#       读 reports 拒绝（无 allow 仍保护）/ 读系统文件放行
+#   4 热更新 p2（去掉 config read，同一 daemon 实例）：
+#       installed，epoch 再递增，**槽位已切换**，读 config 变为拒绝，binding_generation 仍为 1
+#   5 partial failure：坏 bundle 回执 failed，epoch 与 slot 均未变
+#   6 边界：O_TMPFILE 在 config 目录被拒（rc=1）；
+#          bind mount 覆盖 config 后写入仍被拦截（rc=1）
+#   7 切回 learning 后不拦截
+#
+# 协议：stdin 行式命令 INSTALL/MODE/STATUS/STOP，stdout 回执 RECEIPT/MODE_OK/STATUS/BYE
+# 已知约束：daemon 为 Python 的子进程，Python 退出后 daemon 随之结束（BPF 卸载）。
+#           生产部署应由 systemd 托管常驻。
+status=verified
+daemon=guard_daemon
+hot_update=verified (slot 0<->1)
+mode_switch=verified (learning/permissive/enforcing)

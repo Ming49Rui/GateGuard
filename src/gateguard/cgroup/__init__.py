@@ -1,8 +1,7 @@
-"""A 板块：cgroup 进程控制原语（freeze / thaw / terminate）。
+"""A 板块：cgroup v2 进程控制原语（阶段 4）。
 
-为 C 的恢复流程提供底层能力：冻结、解冻、受控终止。
-不实现恢复状态机（那是 C 的职责），只提供无状态的原语。
+freeze / thaw / terminate，拒绝根组与自身组，超时报错不降级。
 """
-from .freeze import Cgroup
+from .freeze import Cgroup, CgroupError
 
-__all__ = ["Cgroup"]
+__all__ = ["Cgroup", "CgroupError"]

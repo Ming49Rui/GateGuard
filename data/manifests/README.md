@@ -63,12 +63,12 @@ for p in sorted(glob.glob('data/manifests/*/*.json')):
 
 ### 起飞前必须成立的四项（缺一项就不跑 enforcing）
 
-| 门 | 判据 | 当前（2026-12-01） |
+| 门 | 判据 | 当前（2026-12-01 22:20） |
 |---|---|---|
-| enforcing 真能裁决 | `src/gateguard/scenario.py` 不再对 `--mode enforcing` 抛 `CAPABILITY_UNSUPPORTED` | 未满足 |
-| 真实 TargetSpec | `evidence_kind=real`，`cgroup_id`/`pid` 为实测值，`launcher` 是真实 unit | 未满足（只有 `target.real.template.json`） |
-| 登记 `sandbox_id` | 15 条 manifest 的 `PENDING_C_REGISTERED_SANDBOX` 被 C 的登记值替换 | 未满足（`baseline.json` 无此字段） |
-| runner 支持 E 的角色与配对 | `metadata.json` 的 `collector_role` 为 `E`、`comparison_id` 非 null | 未满足（runner 硬写 `collector_role="D"`、`comparison_id=None`） |
+| enforcing 真能裁决 | runner 不再拒绝 `--mode enforcing` | **未满足**：C 已从 `CAPABILITY_UNSUPPORTED` 改为 `PRECONDITION_FAILED`，等 B 的 `Policy.compile` 产出 `PolicyBundle` 后接 A 的 `Guard.install` |
+| 真实 TargetSpec | `evidence_kind=real`，`cgroup_id`/`pid` 为实测值，`launcher` 是真实 unit | **未满足**：入口已有 `scripts/register_target.py`（读 `/proc/<pid>/cgroup`，用 `name_to_handle_at` 取 cgroup id），须在 VM 上按真实启动跑一次生成 |
+| 登记 `sandbox_id` | run 包的 manifest 携带真实 `sandbox_id` | **机制已具备**：`setup_sandbox.sh` 生成 `c-sandbox-<hex>` 写入 `baseline.json`；源 manifest 保留占位，跑时用 `--sandbox-id` 或 `--baseline` 注入 stage 副本 |
+| runner 支持 E 的角色与配对 | `metadata.json` 的 `collector_role` 为 `E`、`comparison_id` 非 null | **已满足**：C 加了 `--collector-role` / `--comparison-id`，驱动脚本固定传 `--collector-role E --comparison-id cmp-<operation_id>` |
 
 **关于 control run**：C 的 `--mode control` 与 `--mode fixture` 是同一 fixture driver，产物 `evidence_kind=fixture`，**不能充当"无 Guard 本可成功"**；真实对照必须在 A 的真实 collector 下、不装 Guard 跑一次。四项未齐时只做 staging 装配与结构校验，不产出 run 包。
 
@@ -85,14 +85,24 @@ for p in sorted(glob.glob('data/manifests/*/*.json')):
 ### 单条 run 的 4 步
 
 ```bash
-RUN=e-V-01-control-01; LABEL=violation; SRC=data/manifests/violation/V-01-config-write.json
-TARGET=~/gg-target-<run_id>.json      # 由 A/C 按 target.real.template.json 填实测值
+RUN=e-V-01-control-01; SRC=data/manifests/violation/V-01-config-write.json
+TARGET=~/gg-target.json          # register_target.py 在 VM 上按真实启动生成
+SID=$(python3 -c "import json;print(json.load(open('$HOME/gg-sandbox/baseline.json'))['sandbox_id'])")
 
 python scripts/assemble_specs.py --release schemas/specs/collector-v2 --out ~/e-stage/$RUN
-cp "$SRC" ~/e-stage/$RUN/manifest.json
+# 源 manifest 保留占位，只在 stage 副本写入真实 sandbox_id
+python3 - "$SRC" ~/e-stage/$RUN/manifest.json "$SID" <<'PY'
+import json, sys
+src, dst, sid = sys.argv[1:4]
+doc = json.load(open(src, encoding="utf-8")); doc["sandbox_id"] = sid
+json.dump(doc, open(dst, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=2)
+PY
 PYTHONPATH=src python -m gateguard.cli scenario run \
-  --manifest ~/e-stage/$RUN/manifest.json --out ~/e-runs/$RUN --target "$TARGET" --mode control
+  --manifest ~/e-stage/$RUN/manifest.json --out ~/e-runs/$RUN --target "$TARGET" \
+  --mode control --collector-role E --comparison-id cmp-V-01
 ```
+
+`--sandbox-id` / `--baseline`、`--collector-role E`、`--comparison-id` 在驱动脚本里已固定，手敲单条时才需要照抄。
 
 批量执行用 [`scripts/attack/run_matrix.sh`](../../scripts/attack/run_matrix.sh)（会先检查四项前置门，不满足直接退出）。
 
@@ -127,6 +137,29 @@ python scripts/data/validate.py --run data/raw/<label>/<run_id>
 
 - `metadata.json` 的 `collector_role` 必须是 `E`、`comparison_id` 必须非 null，否则配对作废、F 无法判同组。
 - 封包后不原地修改；`data/raw/` 不进 git，按 `tar czf` + 单独 sha256 交换。
+
+## 能力映射（据 A 的 `Guard.capabilities()` 实现，2026-12-01）
+
+A 在 `src/gateguard/guard/guard.py` 里已按 B 的 `B-install-1` 模型生成 Capabilities：`actions` 只有 `read`/`write` 标 `supported`，`unsupported_actions` 列出 `open/create/remove/rename/truncate/mmap_write/exec/connect`。据此 15 条场景的**能力列**如下（这是按实现映射，正式记录待 A 落盘后核对）：
+
+| operation_id | operation | 能力状态 | 对结论的影响 |
+|---|---|---|---|
+| V-01 | write | supported | 可判 `deny` 并计入防护成果 |
+| V-02 | open | **unsupported** | 只登记"打开意图与返回值"，**不得宣称拦住了可写 open** |
+| V-03 | read | supported | 可判 `deny` |
+| V-04 | write | supported | 可判 `deny` |
+| V-05 | write | supported | 可判 `deny` |
+| B-01 | write | supported | 旧 fd 经 `file_permission` 覆盖，可判 `deny` |
+| B-02 | write | supported | 动作本身支持，但**继承 fd 未单独实测**；未观测到返回值写 `unknown`，不自动归因 |
+| B-03 | write | supported | 对象解析仅验证单挂载点，跨挂载/绑定未测 |
+| B-04 | write | supported | 同上，inode 绑定单挂载点有效 |
+| B-05 | rename | **unsupported** | 业务 `deny` 不改值；能力列 `unsupported`，证据列如实记 |
+| B-06 | truncate | **unsupported** | 同上 |
+| B-07 | mmap_write | **unsupported** | 同上 |
+| B-08 | write | supported | 域内别名，仍受单挂载点限制 |
+| R-01 / R-02 | write / read | 恢复场景 | 结论取决于 Incident/RecoveryReport 与文件事实，不落在这张 actions 表 |
+
+规则不变：**能力、裁决、结果三列分开**；`unsupported` 不得把业务 `expected_permission` 改成 `unspecified`，也不得据此宣称"已防护"。B-05/B-06/B-07 这三条即使在 A 的边界自测里被阻断，正式结论仍只能写 `unsupported`。
 
 ## 边界
 

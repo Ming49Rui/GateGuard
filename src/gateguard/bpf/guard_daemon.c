@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: (LGPL-2.1 OR BSD-2-Clause)
+// GateGuard A：Guard 常驻守护进程（同实例热更新 + 模式切换）
+//
+// 协议（行式，stdin 收命令，stdout 回执，均 flush）：
+//   -> INSTALL <bundle_file> <epoch>
+//   <- RECEIPT status=installed map_abi_version=1 generation=<g> install_epoch=<e> \
+//              rule_count=<n> scope_count=<m> policy_version=<pv> checksum=ok slot=<s>
+//   -> MODE <learning|permissive|enforcing>
+//   <- MODE_OK enforced=<0|1> mode=<name>
+//   -> STATUS
+//   <- STATUS slot=<s> install_epoch=<e> mode=<name>
+//   -> STOP
+//   <- BYE
+// 启动时输出 READY pid=<n>
+//
+// 设计要点：
+//   - 进程常驻：BPF 程序只 attach 一次，后续 INSTALL 只换 map 内容（真热更新）。
+//   - 双槽：每次 INSTALL 建一套新内层表填入非活跃槽，再一次 update gg_active 切换，
+//     同时写入新 install_epoch；旧代 fd 在切换后关闭。
+//   - 任何准备步骤失败都不切换，保留旧代并把失败原因回执给上层。
+
+#define _GNU_SOURCE 1
+#include <stdio.h>
+#include <unistd.h>
+#include <string.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <bpf/libbpf.h>
+#include <bpf/bpf.h>
+#include "guard.skel.h"
+
+#define MAX_LINE 4096
+#define MAX_ROOTS 8
+#define PATH_MAX_LEN 256
+#define MAX_ROOT_LEN 200
+#define MAX_RULES 4096
+#define NGEN 5   /* target, meta, scope, rules, inode */
+
+struct gg_scope_key { __u32 idx; __u32 reserved; };
+struct gg_scope_val { __u32 resource_hash; __u32 root_len; char root_path[MAX_ROOT_LEN]; };
+struct gg_rule_key  { __u32 subject_hash; __u32 resource_hash; __u32 path_hash; __u32 action; };
+struct gg_rule_val  {
+    __u32 subject_hash; __u32 resource_hash; __u32 path_hash; __u32 action;
+    __u8 allow; __u8 path_len; char relative_path[240];
+};
+struct gg_inode_key { __u64 ino; __u32 dev; __u32 reserved; };
+struct gg_active_val { __u32 slot; __u32 reserved; __u64 install_epoch; };
+
+#define PERM_BIT_READ  0x1u
+#define PERM_BIT_WRITE 0x2u
+
+#define GG_MODE_LEARNING   0
+#define GG_MODE_PERMISSIVE 1
+#define GG_MODE_ENFORCING  2
+
+/* ---------------- 全局状态 ---------------- */
+static struct guard *skel = NULL;
+static int gens[2][NGEN];          /* 两代内层表 fd；-1 表示空 */
+static __u32 active_slot = 0;
+static uint64_t active_epoch = 0;
+static __u32 current_mode = GG_MODE_LEARNING;
+
+static struct {
+    struct gg_rule_key k;
+    struct gg_rule_val v;
+} *rules = NULL;
+static struct { __u32 resource_hash; char rel[240]; } *files = NULL;
+static struct { __u32 resource_hash; char root_relative[200]; } scopes[MAX_ROOTS];
+static int n_rules = 0, n_scopes = 0, n_files = 0;
+static uint64_t bundle_generation = 0;
+static unsigned long long bundle_target = 0;
+static char bundle_pv[64] = "";
+static char bundle_live_root[512] = "";
+static int declared_rule_count = -1, declared_scope_count = -1;
+
+static __u32 fnv1a32(const char *s)
+{
+    __u32 h = 2166136261u;
+    while (*s) { h ^= (unsigned char)*s++; h *= 16777619u; }
+    return h;
+}
+
+static void reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void reply(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+    fflush(stdout);
+}
+
+static const char *mode_name(__u32 m)
+{
+    return m == GG_MODE_ENFORCING ? "enforcing"
+         : m == GG_MODE_PERMISSIVE ? "permissive" : "learning";
+}
+
+/* ---------------- bundle 解析 ---------------- */
+static void reset_bundle_state(void)
+{
+    n_rules = n_scopes = n_files = 0;
+    bundle_generation = 0; bundle_target = 0;
+    bundle_pv[0] = 0; bundle_live_root[0] = 0;
+    declared_rule_count = declared_scope_count = -1;
+    if (!rules) rules = calloc(MAX_RULES, sizeof(*rules));
+    if (!files) files = calloc(MAX_RULES, sizeof(*files));
+}
+
+static int parse_bundle(const char *path)
+{
+    reset_bundle_state();
+    if (!rules || !files) return -1;
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    char line[MAX_LINE];
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0] == 0 || line[0] == '#') continue;
+        if (!strncmp(line, "EPOCH ", 6)) {
+            /* 由命令参数给出，忽略文件内值 */
+        } else if (!strncmp(line, "POLICY_VERSION ", 15)) {
+            snprintf(bundle_pv, sizeof(bundle_pv), "%s", line + 15);
+        } else if (!strncmp(line, "GENERATION ", 11)) {
+            errno = 0; char *end = NULL;
+            unsigned long long g = strtoull(line + 11, &end, 10);
+            if (errno || end == line + 11 || *end || g == 0) { fclose(f); return -1; }
+            bundle_generation = (uint64_t)g;
+        } else if (!strncmp(line, "TARGET ", 7)) {
+            errno = 0; char *end = NULL;
+            unsigned long long t = strtoull(line + 7, &end, 10);
+            if (errno || end == line + 7 || *end || t == 0) { fclose(f); return -1; }
+            bundle_target = t;
+        } else if (!strncmp(line, "LIVE_ROOT ", 10)) {
+            snprintf(bundle_live_root, sizeof(bundle_live_root), "%s", line + 10);
+        } else if (!strncmp(line, "SCOPE_COUNT ", 12)) {
+            declared_scope_count = atoi(line + 12);
+        } else if (!strncmp(line, "RULE_COUNT ", 11)) {
+            declared_rule_count = atoi(line + 11);
+        } else if (!strncmp(line, "SCOPE ", 6)) {
+            unsigned rh; char root[200] = {0};
+            if (sscanf(line + 6, "%u %199s", &rh, root) != 2) { fclose(f); return -1; }
+            if (n_scopes >= MAX_ROOTS) { fclose(f); return -1; }
+            scopes[n_scopes].resource_hash = rh;
+            snprintf(scopes[n_scopes].root_relative, 200, "%s", root);
+            n_scopes++;
+        } else if (!strncmp(line, "FILE ", 5)) {
+            unsigned rh; char rel[240] = {0};
+            if (sscanf(line + 5, "%u %239[^\n]", &rh, rel) != 2) { fclose(f); return -1; }
+            if (n_files >= MAX_RULES) { fclose(f); return -1; }
+            size_t L = strlen(rel);
+            if (L == 0 || L > 239) { fclose(f); return -1; }
+            files[n_files].resource_hash = rh;
+            memcpy(files[n_files].rel, rel, L);
+            n_files++;
+        } else if (!strncmp(line, "RULE ", 5)) {
+            unsigned sh, rh, ph, act;
+            char joined[240] = {0};
+            if (sscanf(line + 5, "%u %u %u %u %239[^\n]", &sh, &rh, &ph, &act, joined) != 5) {
+                fclose(f); return -1;
+            }
+            (void)sh;
+            if (n_rules >= MAX_RULES) { fclose(f); return -1; }
+            if (act > 1) { fclose(f); return -1; }
+            size_t L = strlen(joined);
+            if (L == 0 || L > 239) { fclose(f); return -1; }
+            memset(&rules[n_rules], 0, sizeof(rules[0]));
+            rules[n_rules].k.subject_hash = 0;
+            rules[n_rules].k.resource_hash = rh;
+            rules[n_rules].k.path_hash = ph;
+            rules[n_rules].k.action = act;
+            rules[n_rules].v.subject_hash = 0;
+            rules[n_rules].v.resource_hash = rh;
+            rules[n_rules].v.path_hash = ph;
+            rules[n_rules].v.action = act;
+            rules[n_rules].v.allow = 1;
+            memcpy(rules[n_rules].v.relative_path, joined, L);
+            rules[n_rules].v.path_len = (__u8)L;
+            n_rules++;
+        } else {
+            fclose(f); return -1;
+        }
+    }
+    fclose(f);
+    if (!bundle_generation || !bundle_target || !bundle_pv[0] || !bundle_live_root[0]) return -1;
+    if (declared_rule_count != n_rules || declared_scope_count != n_scopes) return -1;
+    return 0;
+}
+
+/* ---------------- 建代 ---------------- */
+static void close_gen(int slot)
+{
+    for (int i = 0; i < NGEN; i++) {
+        if (gens[slot][i] > 0) { close(gens[slot][i]); gens[slot][i] = -1; }
+    }
+}
+
+static int build_generation(int slot, char *err, size_t errlen)
+{
+    int *fds = gens[slot];
+    close_gen(slot);
+
+    fds[0] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_target", 4, 8, 1, NULL);
+    fds[1] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_meta", 4, 56, 1, NULL);
+    fds[2] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_scope", sizeof(struct gg_scope_key),
+                            sizeof(struct gg_scope_val), 4096, NULL);
+    fds[3] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_rules", 16, 260, 4096, NULL);
+    fds[4] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_inode", sizeof(struct gg_inode_key), 4, 4096, NULL);
+    for (int i = 0; i < NGEN; i++) {
+        if (fds[i] < 0) { snprintf(err, errlen, "create_map_%d", i); return -1; }
+    }
+
+    __u32 zero = 0;
+    __u64 cgid = (__u64)bundle_target;
+    if (bpf_map_update_elem(fds[0], &zero, &cgid, BPF_ANY)) { snprintf(err, errlen, "target"); return -1; }
+
+    __u8 meta[56] = {0};
+    __u32 abi = 1; memcpy(meta, &abi, 4);
+    memcpy(meta + 8, &bundle_generation, 8);
+    __u32 rc = (__u32)n_rules, sc = (__u32)n_scopes;
+    memcpy(meta + 16, &rc, 4); memcpy(meta + 20, &sc, 4);
+    strncpy((char *)(meta + 24), bundle_pv, 31);
+    if (bpf_map_update_elem(fds[1], &zero, meta, BPF_ANY)) { snprintf(err, errlen, "meta"); return -1; }
+
+    for (int i = 0; i < n_scopes; i++) {
+        struct gg_scope_key sk = { .idx = (__u32)i, .reserved = 0 };
+        struct gg_scope_val sv; memset(&sv, 0, sizeof(sv));
+        sv.resource_hash = scopes[i].resource_hash;
+        char full[MAX_ROOT_LEN + 512];
+        snprintf(full, sizeof(full), "%s/%s", bundle_live_root, scopes[i].root_relative);
+        size_t L = strlen(full);
+        if (L == 0 || L >= MAX_ROOT_LEN) { snprintf(err, errlen, "root_too_long"); return -1; }
+        memcpy(sv.root_path, full, L);
+        sv.root_len = (__u32)L;
+        if (bpf_map_update_elem(fds[2], &sk, &sv, BPF_ANY)) { snprintf(err, errlen, "scope"); return -1; }
+    }
+
+    /* inode：先登记全部受保护文件（权限 0），再由规则置位 */
+    for (int i = 0; i < n_files; i++) {
+        struct stat st;
+        if (stat(files[i].rel, &st) != 0) { snprintf(err, errlen, "inode_stat"); return -1; }
+        __u32 kdev = (__u32)((major(st.st_dev) << 20) | minor(st.st_dev));
+        struct gg_inode_key ik = { (__u64)st.st_ino, kdev, 0 };
+        __u32 zero_perm = 0;
+        if (bpf_map_update_elem(fds[4], &ik, &zero_perm, BPF_ANY)) { snprintf(err, errlen, "inode_reg"); return -1; }
+    }
+    for (int i = 0; i < n_rules; i++) {
+        if (bpf_map_update_elem(fds[3], &rules[i].k, &rules[i].v, BPF_ANY)) { snprintf(err, errlen, "rule"); return -1; }
+        struct stat st;
+        if (stat(rules[i].v.relative_path, &st) != 0) { snprintf(err, errlen, "rule_inode_stat"); return -1; }
+        __u32 kdev = (__u32)((major(st.st_dev) << 20) | minor(st.st_dev));
+        struct gg_inode_key ik = { (__u64)st.st_ino, kdev, 0 };
+        __u32 bit = (rules[i].k.action == 0) ? PERM_BIT_READ : PERM_BIT_WRITE;
+        __u32 got = 0;
+        if (bpf_map_lookup_elem(fds[4], &ik, &got) == 0) bit |= got;
+        if (bpf_map_update_elem(fds[4], &ik, &bit, BPF_ANY)) { snprintf(err, errlen, "inode_perm"); return -1; }
+    }
+    return 0;
+}
+
+/* 把某槽的 5 个 fd 填入外层，并原子切换 */
+static int commit_generation(int slot, uint64_t epoch, char *err, size_t errlen)
+{
+    __u32 s = (__u32)slot;
+    if (bpf_map__update_elem(skel->maps.gen_target, &s, 4, &gens[slot][0], 4, BPF_ANY)
+        || bpf_map__update_elem(skel->maps.gen_meta, &s, 4, &gens[slot][1], 4, BPF_ANY)
+        || bpf_map__update_elem(skel->maps.gen_scope, &s, 4, &gens[slot][2], 4, BPF_ANY)
+        || bpf_map__update_elem(skel->maps.gen_rules, &s, 4, &gens[slot][3], 4, BPF_ANY)
+        || bpf_map__update_elem(skel->maps.gen_inode, &s, 4, &gens[slot][4], 4, BPF_ANY)) {
+        snprintf(err, errlen, "fill_slot"); return -1;
+    }
+    __u32 zero = 0;
+    struct gg_active_val av = { .slot = s, .reserved = 0, .install_epoch = epoch };
+    if (bpf_map__update_elem(skel->maps.gg_active, &zero, 4, &av, sizeof(av), BPF_ANY)) {
+        snprintf(err, errlen, "activate"); return -1;
+    }
+    active_slot = s;
+    active_epoch = epoch;
+    return 0;
+}
+
+/* ---------------- 命令处理 ---------------- */
+static void do_install(const char *bundle_file, uint64_t epoch)
+{
+    char err[64] = "";
+    if (parse_bundle(bundle_file) != 0) { reply("RECEIPT status=failed reason=bundle_parse"); return; }
+    if (epoch == 0) { reply("RECEIPT status=failed reason=bad_epoch"); return; }
+
+    int target_slot = (int)(1 - active_slot);
+    if (build_generation(target_slot, err, sizeof(err)) != 0) {
+        close_gen(target_slot);                      /* 丢弃半成品，旧代不动 */
+        reply("RECEIPT status=failed reason=%s", err);
+        return;
+    }
+    if (commit_generation(target_slot, epoch, err, sizeof(err)) != 0) {
+        close_gen(target_slot);
+        reply("RECEIPT status=failed reason=%s", err);
+        return;
+    }
+    reply("RECEIPT status=installed map_abi_version=1 generation=%llu install_epoch=%llu "
+          "rule_count=%d scope_count=%d policy_version=%s checksum=ok slot=%u",
+          (unsigned long long)bundle_generation, (unsigned long long)epoch,
+          n_rules, n_scopes, bundle_pv, active_slot);
+}
+
+static void do_mode(const char *name)
+{
+    __u32 m;
+    if (!strcmp(name, "learning")) m = GG_MODE_LEARNING;
+    else if (!strcmp(name, "permissive")) m = GG_MODE_PERMISSIVE;
+    else if (!strcmp(name, "enforcing")) m = GG_MODE_ENFORCING;
+    else { reply("MODE_ERR reason=unknown_mode"); return; }
+
+    __u32 zero = 0;
+    if (bpf_map__update_elem(skel->maps.gg_mode, &zero, 4, &m, 4, BPF_ANY)) {
+        reply("MODE_ERR reason=map_update"); return;
+    }
+    /* 回读核验，不从参数推断 */
+    __u32 got = 0xFFFF;
+    if (bpf_map__lookup_elem(skel->maps.gg_mode, &zero, 4, &got, 4, 0) != 0 || got != m) {
+        reply("MODE_ERR reason=verify_failed"); return;
+    }
+    current_mode = got;
+    reply("MODE_OK enforced=%d mode=%s", got == GG_MODE_ENFORCING ? 1 : 0, mode_name(got));
+}
+
+int main(int argc, char **argv)
+{
+    libbpf_set_print(NULL);      /* 守护进程不刷 libbpf 调试日志 */
+    skel = guard__open_and_load();
+    if (!skel) { reply("ERROR skeleton_load"); return 1; }
+    for (int s = 0; s < 2; s++)
+        for (int i = 0; i < NGEN; i++) gens[s][i] = -1;
+
+    if (guard__attach(skel)) { reply("ERROR attach"); return 1; }
+
+    __u32 zero = 0, learn = GG_MODE_LEARNING;
+    bpf_map__update_elem(skel->maps.gg_mode, &zero, 4, &learn, 4, BPF_ANY);
+
+    reply("READY pid=%d", (int)getpid());
+
+    char line[MAX_LINE];
+    while (fgets(line, sizeof(line), stdin)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0] == 0) continue;
+        if (!strncmp(line, "INSTALL ", 8)) {
+            char path[MAX_LINE] = {0};
+            unsigned long long ep = 0;
+            if (sscanf(line + 8, "%4095s %llu", path, &ep) != 2) {
+                reply("RECEIPT status=failed reason=bad_command");
+            } else {
+                do_install(path, (uint64_t)ep);
+            }
+        } else if (!strncmp(line, "MODE ", 5)) {
+            do_mode(line + 5);
+        } else if (!strcmp(line, "STATUS")) {
+            reply("STATUS slot=%u install_epoch=%llu mode=%s",
+                  active_slot, (unsigned long long)active_epoch, mode_name(current_mode));
+        } else if (!strcmp(line, "STOP")) {
+            reply("BYE");
+            break;
+        } else {
+            reply("ERR unknown_command");
+        }
+    }
+
+    close_gen(0); close_gen(1);
+    guard__destroy(skel);
+    free(rules); free(files);
+    return 0;
+}

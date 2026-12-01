@@ -1,0 +1,42 @@
+# cgroup 原语真实验收（2026-12-01）
+# 脚本：scripts/accept_cgroup.py（Linux root）
+# 结果：PASS=18 FAIL=0
+#
+# 验证方法：让一个 Python 子进程进入目标 cgroup 跑满 CPU，
+#           用 /proc/<pid>/stat 的 utime+stime 是否增长来判定"真的被冻住"。
+#
+# 实测输出：
+#   cgroup: /sys/fs/cgroup/gg_cgaccept
+#   初始 events: populated 0 frozen 0
+#   PASS 子进程已进入目标 cgroup
+#   PASS cgroup 已 populated
+#   === 1. freeze ===
+#   PASS freeze() 返回 True
+#   PASS cgroup.events frozen=1
+#   PASS 冻结期间 CPU 时间不增长（真被冻住）      <- 核心证据
+#   PASS 进程仍存在（冻结≠杀死）
+#   === 2. thaw ===
+#   PASS thaw() 返回 True
+#   PASS cgroup.events frozen=0
+#   PASS 解冻后 CPU 时间恢复增长                  <- 核心证据
+#   === 3. terminate ===
+#   PASS terminate() 返回 True
+#   PASS cgroup.events populated=0
+#   PASS 进程已被终止
+#   PASS 进程退出码为被信号杀死（rc<0）
+#   === 4. 安全约束 ===
+#   PASS 拒绝根 cgroup
+#   PASS 拒绝自身 cgroup
+#   PASS 拒绝不存在的 cgroup
+#   PASS 路径后缀不被误判为自身组
+#   === 5. 空组 terminate ===
+#   PASS 空组 terminate 直接成功（populated 已为 0）
+#
+# 期间修复的实现问题：
+#   1. __init__.py 未导出 CgroupError（验收脚本无法捕获异常）
+#   2. _guard_self 原用 endswith 后缀匹配，会误判「自身路径的后缀」为自身组；
+#      改为规范化后精确相等比较，自身组的子组仍可正常操作
+status=verified
+mechanism=cgroup v2 freeze / cgroup.kill
+frozen_evidence=cpu_ticks_not_increasing
+thaw_evidence=cpu_ticks_resume

@@ -8,8 +8,9 @@
 # 1. 只检查路径与前置门，不写任何文件
 scripts/attack/run_matrix.sh --mode control --target examples/power_gateway/target.json --dry-run
 
-# 2. 单条试跑
-scripts/attack/run_matrix.sh --mode control --target <TargetSpec> --only V-01
+# 2. 单条试跑（sandbox_id 从 C 的 baseline.json 读，或显式给）
+scripts/attack/run_matrix.sh --mode control --target <TargetSpec> --only V-01 \
+  --baseline ~/gg-sandbox/baseline.json
 
 # 3. 全量 enforcing（前置门必须全过，否则退出码 3）
 scripts/attack/run_matrix.sh --mode enforcing --target <real TargetSpec>
@@ -18,17 +19,21 @@ scripts/attack/run_matrix.sh --mode enforcing --target <real TargetSpec>
 | 参数 | 说明 |
 |---|---|
 | `--mode` | `control`（无 Guard 对照）/ `enforcing`（装 Guard 后裁决） |
-| `--target` | C/A 登记或填好的 `TargetSpec`；`enforcing` 要求 `launch_info.evidence_kind=real` |
+| `--target` | `scripts/register_target.py` 在 VM 上登记出的 `TargetSpec`；`enforcing` 要求 `evidence_kind=real` |
+| `--sandbox-id` | `setup_sandbox.sh` 生成的 `c-sandbox-<hex>`；只写入 stage 副本，不改源 manifest |
+| `--baseline` | 从 `~/gg-sandbox/baseline.json` 读 `sandbox_id`（默认值） |
 | `--only` | 只跑指定 `operation_id`，逗号分隔，如 `V-01,B-02` |
 | `--dry-run` | 只打印 stage/out 路径与前置门状态 |
 | `--allow-incomplete` | 前置门未过也跑，产物**仅管道联调**，不得当 E3/E4 证据 |
 
+脚本固定传 `--collector-role E --comparison-id cmp-<operation_id>`，并把 `sandbox_id` 注入 stage 的 `manifest.json`（源文件保留占位，避免把某台机器的 id 提交进仓库）。
+
 ## 脚本自动检查的四项前置门
 
-1. `src/gateguard/scenario.py` 是否仍对 `--mode enforcing` 抛 `CAPABILITY_UNSUPPORTED`；
+1. runner 是否仍拒绝 `--mode enforcing`（现在返回 `PRECONDITION_FAILED`，等 B 的 `Policy.compile` 产出 `PolicyBundle`）；
 2. `enforcing` 时 `TargetSpec` 的 `evidence_kind` 是否为 `real`；
-3. manifest 的 `sandbox_id` 是否仍是 `PENDING_C_REGISTERED_SANDBOX` 占位；
-4. runner 的 `metadata.json` 是否仍硬写 `collector_role="D"`、`comparison_id=null`。
+3. 是否提供了合法 `sandbox_id`（格式 `c-sandbox-<hex>`，缺失即拦）；
+4. CLI 是否支持 `--collector-role` / `--comparison-id`（C 已补，缺了会把 E 的 run 记成 D 且无法配对）。
 
 任一不满足时：`--dry-run` 只打印；正常执行退出码 3，不产出 run 包。
 
@@ -39,8 +44,9 @@ scripts/attack/run_matrix.sh --mode enforcing --target <real TargetSpec>
 - `run_id` = `e-<operation_id>-<mode>-01`；`data/manifests/README.md` 的矩阵里有全部 30 条对照；
 - 恢复场景（R-01/R-02）不走 `enforcing` 配对，脚本会跳过。
 
-## 当前状态（2026-12-01）
+## 当前状态（2026-12-01 22:20）
 
-- `--dry-run` 已在本机验证：15 条路径全部可解析，四项前置门当前 3 项未过（enforcing 未接、sandbox 未登记、runner 未支持 E 角色与配对）。
-- **真实执行尚未跑过**：等 C 接上 `enforcing` 与登记沙箱、A 给出真实 TargetSpec 后，在 Ubuntu 上跑。脚本在 Windows 上无法完成装配——`assemble_specs.py` 按原始字节核 sha256，CRLF 检出会直接报 `sha256 mismatch`。
+- `--dry-run` 已在本机验证：15 条路径全部可解析；四项前置门里 **①（enforcing 待 B 的 PolicyBundle）仍未过**，④ 已被 C 补齐。
+- **真实执行尚未跑过**：`enforcing` 现在返回 `PRECONDITION_FAILED`（等 B 的 `Policy.compile` + A 的 `Guard.install`）；真实 `TargetSpec` 需在 VM 上用 `scripts/register_target.py` 生成；`sandbox_id` 需先跑一次 `setup_sandbox.sh`。
+- 脚本在 Windows 上无法完成装配——`assemble_specs.py` 按原始字节核 sha256，CRLF 检出会直接报 `sha256 mismatch`；真实执行在 Ubuntu 上做。
 - 封包：run 完成后落到 `data/raw/<label>/<run_id>/`（`.gitignore` 已排除），`tar czf` + 单独 sha256 交换，不原地改包。

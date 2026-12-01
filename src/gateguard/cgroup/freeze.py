@@ -53,13 +53,29 @@ class Cgroup:
             time.sleep(0.05)
         raise CgroupError(f"超时({timeout_s}s): {what} 未在期限内完成")
 
+    def _norm(self) -> str:
+        """规范化为相对 cgroup2 根的路径（无首尾斜杠）。"""
+        return "/".join(p for p in self.path.split("/") if p)
+
+    def _own_path(self) -> str:
+        """当前进程所在 cgroup 的相对路径（cgroup v2 格式 0::<path>）。"""
+        for line in Path("/proc/self/cgroup").read_text().splitlines():
+            if line.startswith("0::"):
+                return line[3:].strip("/")
+        return ""
+
     def _guard_self(self) -> None:
-        """拒绝根组；拒绝与当前进程同组（避免冻结自己）。"""
-        if self.path.strip("/") == "":
+        """拒绝根组；拒绝与当前进程同组（避免冻结自己）。
+
+        用规范化后的**精确相等**比较，而不是字符串后缀匹配：
+        后缀匹配会把「自身组的路径后缀」误判成自身（如 own=A/B、目标=B），
+        也会把「同名前缀的兄弟组」判错。精确比较只拦真正的自身组，
+        自身组的**子组**仍然可以操作（那才是正常用法）。
+        """
+        me = self._norm()
+        if me == "":
             raise CgroupError("拒绝操作根 cgroup")
-        # 读当前进程 cgroup 判断是否同组
-        own = Path("/proc/self/cgroup").read_text().strip()
-        if own.endswith(self.path):
+        if me == self._own_path():
             raise CgroupError(f"拒绝操作当前进程所在组: {self.path}")
 
     def freeze(self, timeout_s: float = 5.0) -> bool:

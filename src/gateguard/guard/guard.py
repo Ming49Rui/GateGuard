@@ -32,6 +32,7 @@ CONTRACT_VERSION = "B-install-1"
 
 # 后端可执行文件名
 LOADER_NAME = "guard_loader_bundle"
+DAEMON_NAME = "guard_daemon"
 
 # 必需的能力检查项（B §5）
 REQUIRED_CHECKS = ("btf", "bpf_lsm", "cgroup_v2", "object_resolution", "atomic_install")
@@ -129,7 +130,7 @@ class Guard:
         self._loader_dir = Path(loader_dir) if loader_dir else None
         self._installed = None            # 上一次成功安装的 InstallReceipt
         self._mode = None
-        self._loader_proc = None
+        self._daemon = None
 
     # ---------- 能力 ----------
 
@@ -370,7 +371,11 @@ class Guard:
     # ---------- 真实安装（调后端） ----------
 
     def install(self, prepared: PreparedInstall) -> InstallReceipt:
-        """调用真实后端完成安装。只有后端确认才返回 installed=True。"""
+        """通过常驻后端完成安装。只有后端 RECEIPT 确认才 installed=True。
+
+        同一 Guard 实例的多次 install 复用同一个 daemon：
+        新代填入非活跃槽，一次 update gg_active 切换 —— 真热更新。
+        """
         if not _is_linux():
             return InstallReceipt(
                 installed=False, status="platform_unsupported",
@@ -379,38 +384,34 @@ class Guard:
                 rule_count=len(prepared.rules), scope_count=len(prepared.scopes),
                 policy_version=prepared.policy_version,
                 checksum_verified=True, runtime_verified=False,
+                install_epoch=prepared.install_epoch,
                 reason="非 Linux 平台，无法加载 BPF LSM",
             )
 
-        loader = self._find_loader()
-        if loader is None:
+        try:
+            daemon = self._ensure_daemon()
+        except GuardError as e:
             return InstallReceipt(
                 installed=False, status="failed", map_abi_version=MAP_ABI_VERSION,
                 binding_generation=prepared.binding_generation,
                 rule_count=len(prepared.rules), scope_count=len(prepared.scopes),
                 policy_version=prepared.policy_version,
                 checksum_verified=True, runtime_verified=False,
-                reason=f"未找到后端加载器 {LOADER_NAME}（需先 make 编译）",
+                install_epoch=prepared.install_epoch, reason=str(e),
             )
 
         bundle_file = self._write_bundle_file(prepared)
         try:
-            proc = subprocess.Popen(
-                [str(loader), str(bundle_file)],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            )
-            receipt = self._read_receipt(proc, prepared)
+            line = self._daemon_cmd(daemon, f"INSTALL {bundle_file} {prepared.install_epoch}")
+            receipt = self._parse_receipt(line, prepared)
             if receipt.installed:
-                # 加载器需驻留以维持 BPF 程序；保留引用，不等待退出
-                self._loader_proc = proc
-                # 安装成功：持久化代次与版本（重启不重置，也不回绕）
                 self._save_state(prepared.install_epoch, prepared.policy_version)
-            else:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+                # 后端安装成功后再把模式推到 enforcing（保持 learning 直到确认）
+                if self._mode == "enforcing":
+                    try:
+                        self.set_mode("enforcing")
+                    except GuardError:
+                        pass
             return receipt
         finally:
             try:
@@ -418,27 +419,59 @@ class Guard:
             except OSError:
                 pass
 
+    # ---------- 后端定位与 bundle 落地 ----------
+
+    def _find_loader(self, name: str = LOADER_NAME) -> Path | None:
+        if self._loader_dir:
+            p = self._loader_dir / name
+            return p if p.exists() and os.access(p, os.X_OK) else None
+        here = Path(__file__).resolve().parent.parent / "bpf" / name
+        if here.exists() and os.access(here, os.X_OK):
+            return here
+        found = shutil.which(name)
+        return Path(found) if found else None
+
     @staticmethod
-    def _read_receipt(proc, prepared: PreparedInstall) -> InstallReceipt:
-        """读取后端 RECEIPT 行；超时或缺失都视为失败（不猜测成功）。"""
-        import select
-        deadline = __import__("time").monotonic() + 30
-        buf = ""
-        while __import__("time").monotonic() < deadline:
-            ready, _, _ = select.select([proc.stdout], [], [], 0.5)
-            if ready:
-                line = proc.stdout.readline()
-                if not line:
-                    break
-                buf += line
-                if line.startswith("RECEIPT"):
-                    return Guard._parse_receipt(buf, prepared)
-            elif proc.poll() is not None:
-                # 进程已退出，把剩余输出读完
-                rest = proc.stdout.read() or ""
-                buf += rest
-                break
-        return Guard._parse_receipt(buf, prepared)
+    def _live_root(prepared: PreparedInstall) -> str:
+        return prepared.bindings["mount"]["live_root"]
+
+    def _write_bundle_file(self, prepared: PreparedInstall) -> Path:
+        """把编译结果写成后端可读的文本 bundle。"""
+        cgid = prepared.bindings["target"]["cgroup_id"]
+        if not isinstance(cgid, int) or isinstance(cgid, bool) or cgid <= 0:
+            raise GuardError(f"bindings.target.cgroup_id 非法：{cgid!r}")
+        live_root = self._live_root(prepared).rstrip("/")
+        lines = [
+            f"TARGET {cgid}",
+            f"EPOCH {prepared.install_epoch}",
+            f"POLICY_VERSION {prepared.policy_version}",
+            f"GENERATION {prepared.binding_generation}",
+            f"LIVE_ROOT {live_root}",
+            f"SCOPE_COUNT {len(prepared.scopes)}",
+            f"RULE_COUNT {len(prepared.rules)}",
+        ]
+        for sc in prepared.scopes:
+            lines.append(f"SCOPE {sc['resource_hash']} {sc['root_relative_path']}")
+        # 登记该资源根下所有受保护文件（含无 allow 规则的），
+        # file_permission 用它区分「受保护文件」与「系统文件」。
+        for res in prepared.bindings["resources"]:
+            rh = fnv1a32(res["resource_id"])
+            for fe in res["files"]:
+                abs_f = f"{live_root}/{res['root_relative_path']}/{fe['relative_path']}"
+                lines.append(f"FILE {rh} {abs_f}")
+        for r in prepared.rules:
+            abs_p = r["absolute_path"]
+            if len(abs_p.encode("utf-8")) > 239:
+                raise GuardError(f"绝对路径超过 239 字节，拒绝安装：{abs_p}")
+            lines.append(
+                f"RULE {r['subject_hash']} {r['resource_hash']} {r['path_hash']} "
+                f"{r['action']} {abs_p}")
+        import tempfile
+        fd, path = tempfile.mkstemp(prefix="gg-bundle-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(path, 0o600)
+        return Path(path)
 
     # ---------- 安装代次持久化（B：禁止重启重置/回绕） ----------
 
@@ -461,78 +494,68 @@ class Guard:
                        encoding="utf-8")
         os.replace(tmp, path)      # 原子替换
 
-    def _find_loader(self) -> Path | None:
-        if self._loader_dir:
-            p = self._loader_dir / LOADER_NAME
-            return p if p.exists() and os.access(p, os.X_OK) else None
-        here = Path(__file__).resolve().parent.parent / "bpf" / LOADER_NAME
-        if here.exists() and os.access(here, os.X_OK):
-            return here
-        found = shutil.which(LOADER_NAME)
-        return Path(found) if found else None
+    # ---------- 常驻后端 ----------
+
+    def _ensure_daemon(self):
+        if self._daemon is not None and self._daemon.poll() is None:
+            return self._daemon
+        loader = self._find_loader(DAEMON_NAME)
+        if loader is None:
+            raise GuardError(f"未找到后端守护进程 {DAEMON_NAME}（需先 make 编译）")
+        proc = subprocess.Popen(
+            [str(loader)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, bufsize=1,
+        )
+        ready = proc.stdout.readline().strip()
+        if not ready.startswith("READY"):
+            proc.kill()
+            raise GuardError(f"后端启动失败：{ready or 'no response'}")
+        self._daemon = proc
+        return proc
 
     @staticmethod
-    def _live_root(prepared: PreparedInstall) -> str:
-        return prepared.bindings["mount"]["live_root"]
+    def _daemon_cmd(proc, cmd: str) -> str:
+        """发一条命令并读回执行（带超时保护）。"""
+        if proc.poll() is not None:
+            raise GuardError("后端进程已退出")
+        try:
+            proc.stdin.write(cmd + "\n")
+            proc.stdin.flush()
+        except (BrokenPipeError, ValueError) as e:
+            raise GuardError(f"后端写入失败：{e}") from e
+        line = proc.stdout.readline()
+        if not line:
+            raise GuardError("后端无回执")
+        return line.strip()
 
-    def _write_bundle_file(self, prepared: PreparedInstall) -> Path:
-        """把编译结果写成 C 加载器可读的文本 bundle。"""
-        cgid = prepared.bindings["target"]["cgroup_id"]
-        if not isinstance(cgid, int) or isinstance(cgid, bool) or cgid <= 0:
-            raise GuardError(f"bindings.target.cgroup_id 非法：{cgid!r}")
-        lines = [
-            f"TARGET {cgid}",
-            f"EPOCH {prepared.install_epoch}",
-            f"POLICY_VERSION {prepared.policy_version}",
-            f"GENERATION {prepared.binding_generation}",
-            f"LIVE_ROOT {self._live_root(prepared)}",
-            f"SCOPE_COUNT {len(prepared.scopes)}",
-            f"RULE_COUNT {len(prepared.rules)}",
-        ]
-        for sc in prepared.scopes:
-            # 内核按资源根前缀归属，只需 resource_hash + 相对资源根
-            lines.append(f"SCOPE {sc['resource_hash']} {sc['root_relative_path']}")
-
-        # 登记该资源根下所有受保护文件（含无 allow 规则的，如 reports）。
-        # file_permission 用它区分「受保护文件」与「系统文件」。
-        roots = {r["resource_id"]: r["root_relative_path"] for r in prepared.bindings["resources"]}
-        for res in prepared.bindings["resources"]:
-            rh = fnv1a32(res["resource_id"])
-            for fe in res["files"]:
-                rel = f"{res['root_relative_path']}/{fe['relative_path']}"
-                abs_f = f"{self._live_root(prepared).rstrip('/')}/{rel}"
-                lines.append(f"FILE {rh} {abs_f}")
-        for r in prepared.rules:
-            # path 放最后；含空格时由加载器按剩余部分解析
-            # value 存绝对路径，供内核从头逐字节比较；超 239 字节拒绝安装
-            abs_p = r["absolute_path"]
-            if len(abs_p.encode("utf-8")) > 239:
-                raise GuardError(
-                    f"绝对路径超过 239 字节，拒绝安装：{abs_p}")
-            lines.append(
-                f"RULE {r['subject_hash']} {r['resource_hash']} {r['path_hash']} "
-                f"{r['action']} {abs_p}")
-        import tempfile
-        fd, path = tempfile.mkstemp(prefix="gg-bundle-", suffix=".txt")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-        os.chmod(path, 0o600)
-        return Path(path)
+    def shutdown(self) -> None:
+        """停止常驻后端（卸载 BPF 程序）。"""
+        if self._daemon is not None and self._daemon.poll() is None:
+            try:
+                self._daemon_cmd(self._daemon, "STOP")
+            except GuardError:
+                pass
+            try:
+                self._daemon.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._daemon.kill()
+        self._daemon = None
 
     @staticmethod
-    def _parse_receipt(out: str, prepared: PreparedInstall) -> InstallReceipt:
-        """解析后端回执行。未找到回执行 -> 视为失败（不猜测成功）。"""
-        m = re.search(r"^RECEIPT\s+(.+)$", out, re.MULTILINE)
-        if not m:
+    def _parse_receipt(line: str, prepared: PreparedInstall) -> InstallReceipt:
+        """解析后端 RECEIPT 行。缺失或 status!=installed 都视为失败。"""
+        if not line.startswith("RECEIPT"):
             return InstallReceipt(
                 installed=False, status="failed", map_abi_version=MAP_ABI_VERSION,
                 binding_generation=prepared.binding_generation,
                 rule_count=len(prepared.rules), scope_count=len(prepared.scopes),
                 policy_version=prepared.policy_version,
                 checksum_verified=True, runtime_verified=False,
-                reason="后端未返回 RECEIPT 行",
+                install_epoch=prepared.install_epoch,
+                reason=line[:80] or "无回执",
             )
-        kv = dict(re.findall(r"(\w+)=([^\s]+)", m.group(1)))
+        kv = dict(re.findall(r"(\w+)=([^\s]+)", line))
         ok = kv.get("status") == "installed"
         return InstallReceipt(
             installed=ok, status=kv.get("status", "failed"),
@@ -550,16 +573,33 @@ class Guard:
     # ---------- 模式 ----------
 
     def set_mode(self, mode: str) -> dict:
-        """设置运行模式。必须由后端核验实际状态，否则报不支持。"""
+        """设置运行模式。状态来自后端回读核验，不由参数推断。"""
         valid = ("learning", "permissive", "enforcing")
         if mode not in valid:
             raise GuardError(f"未知模式 {mode}，仅支持 {valid}")
         if not _is_linux():
             raise GuardError("非 Linux 平台，无法设置模式（PLATFORM_UNSUPPORTED）")
-        # 后端尚无模式切换入口，明确报不支持，不由字符串推出 enforced=true
-        raise GuardError(
-            "后端未提供模式切换能力（set_mode 未实现），"
-            "不能仅凭参数返回 enforcing；见 A.md §11 未完成项")
+        daemon = self._ensure_daemon()
+        line = self._daemon_cmd(daemon, f"MODE {mode}")
+        if not line.startswith("MODE_OK"):
+            raise GuardError(f"后端拒绝切换模式：{line}")
+        kv = dict(re.findall(r"(\w+)=([^\s]+)", line))
+        enforced = kv.get("enforced") == "1"
+        actual = kv.get("mode", "")
+        if actual != mode:
+            raise GuardError(f"模式核验不一致：请求 {mode}，后端 {actual}")
+        self._mode = actual
+        return {"mode": actual, "enforced": enforced, "verified": True}
+
+    def status(self) -> dict:
+        """读取后端当前状态（槽位/代次/模式）。"""
+        if self._daemon is None or self._daemon.poll() is not None:
+            raise GuardError("后端未运行")
+        line = self._daemon_cmd(self._daemon, "STATUS")
+        kv = dict(re.findall(r"(\w+)=([^\s]+)", line))
+        return {"slot": int(kv.get("slot", -1)),
+                "install_epoch": int(kv.get("install_epoch", 0)),
+                "mode": kv.get("mode", "")}
 
 
 # ---------- 平台信息辅助 ----------

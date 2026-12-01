@@ -163,6 +163,28 @@ struct {
     __type(value, struct gg_active_val);
 } gg_active SEC(".maps");
 
+// 运行模式：0=learning（只记录不拦），1=permissive（只记录不拦），2=enforcing（拦截）
+// 由后端通过 MODE 命令切换；默认 learning，避免安装在未确认前就阻断业务。
+#define GG_MODE_LEARNING   0
+#define GG_MODE_PERMISSIVE 1
+#define GG_MODE_ENFORCING  2
+
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, __u32);
+} gg_mode SEC(".maps");
+
+static __always_inline int mode_is_enforcing(void)
+{
+    __u32 zero = 0;
+    __u32 *m = bpf_map_lookup_elem(&gg_mode, &zero);
+    if (!m)
+        return 0;              // 缺省不拦截（fail-open，但安装流程会显式设置）
+    return *m == GG_MODE_ENFORCING;
+}
+
 // inode 白名单（文件对象标识，用于 file_permission —— bpf_d_path 在该 hook 不可用）
 struct gg_inode_key {
     __u64 ino;      // inode 号
@@ -321,14 +343,16 @@ int BPF_PROG(file_open, struct file *file)
                        action == ACTION_READ ? "read" : "write", path);
             return 0;
         }
-        bpf_printk("GateGuard: deny %s (hash hit but path mismatch) on %s\n",
+        bpf_printk("GateGuard: %s %s (hash hit but path mismatch) on %s\n",
+                   mode_is_enforcing() ? "deny" : "would-deny",
                    action == ACTION_READ ? "read" : "write", path);
-        return -EPERM;
+        return mode_is_enforcing() ? -EPERM : 0;
     }
 
-    bpf_printk("GateGuard: deny %s (no rule) on %s (rh=0x%x action=%u)\n",
+    bpf_printk("GateGuard: %s %s (no rule) on %s (rh=0x%x action=%u)\n",
+               mode_is_enforcing() ? "deny" : "would-deny",
                action == ACTION_READ ? "read" : "write", path, rh, action);
-    return -EPERM;
+    return mode_is_enforcing() ? -EPERM : 0;
 }
 
 // ============================================================
@@ -409,7 +433,8 @@ int BPF_PROG(file_permission, struct file *file, int mask)
     if (*perm & want)
         return 0;
 
-    bpf_printk("GateGuard: deny perm-%s on ino=%llu dev=%u (gen=%u)\n",
+    bpf_printk("GateGuard: %s perm-%s on ino=%llu dev=%u (gen=%u)\n",
+               mode_is_enforcing() ? "deny" : "would-deny",
                action == ACTION_WRITE ? "write" : "read", ikey.ino, ikey.dev, slot);
-    return -EPERM;
+    return mode_is_enforcing() ? -EPERM : 0;
 }
