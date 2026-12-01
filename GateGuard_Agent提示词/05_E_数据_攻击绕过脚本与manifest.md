@@ -16,7 +16,7 @@ A/B/C 为三名参赛成员，D/E/F 为辅助数据任务编号。B 整理权限
 
 沿用 08 的公开 API 与 schema 3.1，不另建同义模型。B 管 contracts/policy/store/guard/decision.py 与共享 Schema；A 管 collector、其余 guard、preflight/cgroup 和根 bpf；C 管 examples/power_gateway、response/web/cli、根包装/依赖/部署；D/E 管各自输入/场景/raw；F 管数据质检、规范化、划分与统计。核心缩写路径相对 src/gateguard。
 
-四个阶段为环境/规格 → 采集限权 → 一次恢复 → 回归交付，准备工作可并行。先交小批完整 run，B/F 准入后再扩大，工具没接通先做 fixture。现有 F 脚本按 3.0 编写，与 3.1 的差异见 docs/数据契约衔接说明.md，不能直接称兼容。
+四个阶段为环境/规格 → 采集限权 → 一次恢复 → 回归交付，准备工作可并行。先交小批完整 run，B/F 准入后再扩大，工具没接通先做 fixture。2026-12-01 已有 B 首批离线模型/校验/精确规则工具，F 也有部分 3.1 处理代码，但 F 尚未显式接入 B 校验。具体字段差异见 docs/数据契约衔接说明.md，不能直接称完整兼容。
 
 ## 必须保留的工程约束
 

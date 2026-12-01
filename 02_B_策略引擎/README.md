@@ -1,23 +1,51 @@
-# 02_B_策略引擎：规则整理、解释与编译
+# B：权限表、精确规则和离线验证
 
-任务编号 **B**。文档版本 3.2，2026-11-30；正式数据 schema 3.1。A/B/C 是三名参赛成员，D/E/F 是辅助任务编号；组长为 A/B/C 之一。
+2026-12-01 首批实现 B-0.1.0，数据 schema 3.1。已实现已使用的共同模型/校验，以及精确规则生成、判断、来源解释和正常记录回放。目录归纳与 A/C 内核编译联调属于后续阶段。
 
-先交岗位表、首版共同模型/校验/fixture，再做精确与简单目录规则、来源解释、回放和编译。暂不要求复杂算法。具体步骤见 [B 实施计划](B实施计划.md)。
+## 现在能看到什么
 
-## 从哪里开始
+演示使用一个 collector：读配置、写采集数据和自己的日志生成三条精确规则；写配置得到离线 deny。unknown 记录不产生权限。规则保持 candidate/pending，所有样例为 fixture，enforced=false，没有连接设备或执行 Linux 限权/恢复。
 
-先读[项目介绍](../GateGuard项目介绍书.md)和[首版范围与后续扩展](../docs/首版范围与后续扩展.md)，再将[本角色完整任务提示词](../GateGuard_Agent提示词/02_B_策略_M2策略引擎_SQLite_指标.md)连同公共文件交给执行者。
+## 在本机运行
 
-- [00 协作入口与统一约定](../GateGuard_Agent提示词/00_协作入口与统一约定.md)
-- [08 接口与数据契约](../GateGuard_Agent提示词/08_接口与数据契约.md)
-- [11 业务与权限依据](../GateGuard_Agent提示词/11_业务依据_权限矩阵与研究边界.md)
-- [12 数据交接规范](../GateGuard_Agent提示词/12_DEF_数据生成采集与交接规范.md)
-- [09 环境说明](../GateGuard_Agent提示词/09_Windows_Ubuntu实验与启动检查.md)与[07 开源参考](../GateGuard_Agent提示词/07_开源参考与复用清单.md)
+本轮已在仓库根创建独立 `.venv`，使用 Python 3.12.14，纯标准库，不需要 pip 安装依赖。不要复制 `.venv` 给 Linux 或其他成员；其他机器用其 Python 3.12 另建环境。
 
-## 怎样交接
+在仓库根的 PowerShell 中执行：
 
-按环境/职责 → 采集限权 → 一次恢复 → 回归交付推进，准备可以并行。先交少量完整 run，通过检查后再扩大；fixture 不能算真实 Linux 功能证据。
+```powershell
+$env:PYTHONPATH = Join-Path (Get-Location) 'src'
+$env:PYTHONUTF8 = '1'
+& '.\.venv\Scripts\python.exe' '02_B_策略引擎/run_demo.py' --out tmp/b-demo
+```
 
-实现文件按 00 的所有权放入共享工程，个人目录留任务笔记。共同字段交 B 汇总、根依赖交 C。组长审核岗位表、规则和结论，不由辅助任务替代。交接写 `docs/handoffs/B.md`，记录文件、实际命令/结果、未测/不支持项和下一角色输入。
+输出目录必须不存在。已有同名目录时换 `--out tmp/b-demo-2`；程序不会覆盖旧结果。
 
-当前文档是开发目标。以后新增模块先说明需求、接口影响和验收，再更新范围与任务，不以文档存在宣称功能完成。
+预期输出包括 3 条规则，read config / write telemetry / write logs 为 allow，write config 为 deny，全部 enforced=False。不要把这些数字当成内核拦截率。
+
+| 输出 | 用途 |
+|---|---|
+| dataset-validation.json | 结构检查与未检查项 |
+| dataset/ | 可独立交接的完整样例包和规格 |
+| policy/profile.json | 待审核精确规则 |
+| policy/learning_report.json | 准入、排除原因和验证覆盖 |
+| policy/provenance.json | 代码/输入 hash、配置及实际解析文件 |
+| explanations.json | 中文来源说明 |
+| decisions.json、replay.json | 离线判断与正常回放 |
+
+## 测试与 Schema 导出
+
+```powershell
+& '.\.venv\Scripts\python.exe' -m unittest discover -s tests/b -v
+& '.\.venv\Scripts\python.exe' '02_B_策略引擎/export_schema.py'
+```
+
+测试覆盖输入不可改写、配置写入拒绝、职责约束、unknown 不授权、派生与原始事实一致、分组/视图隔离、路径/引用/hash、审核状态等。软链接用例在无法创建链接的主机上会明确跳过，需到 Linux 补测。Schema 导出后需运行测试，不能只改导出的 JSON。
+
+## 接口和交接
+
+- [岗位权限表](../docs/B-permissions.md)：依据和待审核项。
+- [数据模型与校验](../docs/data-contract.md)、[Python API](../docs/interfaces.md)、[规则方法](../docs/policy.md)。
+- [B 交接记录](../docs/handoffs/B.md)、[A/C/F 对接提案](../docs/notes/B-contract-implementation.md)、[现有 F 衔接状态](../docs/数据契约衔接说明.md)。
+- [B 总计划](B实施计划.md)、[完整提示词](../GateGuard_Agent提示词/02_B_策略_M2策略引擎_SQLite_指标.md)、[08 总契约](../GateGuard_Agent提示词/08_接口与数据契约.md)、[首版范围](../docs/首版范围与后续扩展.md)。
+
+实现集中在 `src/gateguard/contracts/`、`policy/`、`guard/decision.py`、`schemas/` 和 `tests/b/`。本批不修改 A/C/F 的程序、根依赖或 C 的统一 CLI，不切分支、提交或推送。
