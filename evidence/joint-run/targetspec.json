@@ -1,0 +1,12 @@
+{
+  "service_id": "collector",
+  "instance_id": "inst-joint",
+  "cgroup_path": "/sys/fs/cgroup/gg_joint",
+  "cgroup_id": 62591,
+  "pid": 35414,
+  "launch_info": {
+    "launcher": "run_joint",
+    "live_root": "/tmp/ggjoint-live",
+    "evidence_kind": "real"
+  }
+}

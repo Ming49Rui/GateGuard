@@ -1,0 +1,160 @@
+{
+ "schema_version": "3.1",
+ "profile_id": "profile:joint-20261201-231820",
+ "version": "pv-joint-1",
+ "service_id": "collector",
+ "status": "approved",
+ "approval": {
+  "status": "approved",
+  "reviewer": "joint-run",
+  "reviewed_at": "2026-12-01T15:18:21Z"
+ },
+ "backend_requirements": {
+  "backend": "bpf_lsm",
+  "fixture_only": false,
+  "map_abi_version": 1,
+  "subject_catalog_ref": {
+   "id": "subjects-collector",
+   "version": "1",
+   "path": "specs/subject_catalog.json",
+   "sha256": "0c4a5a0e255a7ea480737c775836cca57a35b2a3efd24d66579e07f74bfa68d8"
+  },
+  "resource_catalog_ref": {
+   "id": "resources-collector",
+   "version": "1",
+   "path": "specs/resource_catalog.json",
+   "sha256": "5b49000abaf207555ff85c00af34d84236d21d215cd65884b1e39281648ac850"
+  }
+ },
+ "scope": {
+  "subjects": [
+   "collector"
+  ],
+  "resources": [
+   "config",
+   "telemetry",
+   "logs",
+   "reports"
+  ],
+  "actions": [
+   "read",
+   "write"
+  ]
+ },
+ "rules": [
+  {
+   "rule_id": "exact:config-read",
+   "subject_id": "collector",
+   "resource": {
+    "resource_id": "config",
+    "logical_root": "config",
+    "relative_path": "device.json",
+    "match": "exact",
+    "recursive": false,
+    "max_depth": 0
+   },
+   "actions": [
+    "read"
+   ],
+   "effect": "allow",
+   "review_status": "approved",
+   "sources": [
+    {
+     "kind": "joint_run_manual"
+    }
+   ],
+   "support_count": 1,
+   "validation": {
+    "fixture_only": false,
+    "linux_tested": true
+   }
+  },
+  {
+   "rule_id": "exact:telemetry-read",
+   "subject_id": "collector",
+   "resource": {
+    "resource_id": "telemetry",
+    "logical_root": "telemetry",
+    "relative_path": "readings.jsonl",
+    "match": "exact",
+    "recursive": false,
+    "max_depth": 0
+   },
+   "actions": [
+    "read"
+   ],
+   "effect": "allow",
+   "review_status": "approved",
+   "sources": [
+    {
+     "kind": "joint_run_manual"
+    }
+   ],
+   "support_count": 1,
+   "validation": {
+    "fixture_only": false,
+    "linux_tested": true
+   }
+  },
+  {
+   "rule_id": "exact:telemetry-write",
+   "subject_id": "collector",
+   "resource": {
+    "resource_id": "telemetry",
+    "logical_root": "telemetry",
+    "relative_path": "readings.jsonl",
+    "match": "exact",
+    "recursive": false,
+    "max_depth": 0
+   },
+   "actions": [
+    "write"
+   ],
+   "effect": "allow",
+   "review_status": "approved",
+   "sources": [
+    {
+     "kind": "joint_run_manual"
+    }
+   ],
+   "support_count": 1,
+   "validation": {
+    "fixture_only": false,
+    "linux_tested": true
+   }
+  },
+  {
+   "rule_id": "exact:logs-write",
+   "subject_id": "collector",
+   "resource": {
+    "resource_id": "logs",
+    "logical_root": "logs",
+    "relative_path": "collector.log",
+    "match": "exact",
+    "recursive": false,
+    "max_depth": 0
+   },
+   "actions": [
+    "write"
+   ],
+   "effect": "allow",
+   "review_status": "approved",
+   "sources": [
+    {
+     "kind": "joint_run_manual"
+    }
+   ],
+   "support_count": 1,
+   "validation": {
+    "fixture_only": false,
+    "linux_tested": true
+   }
+  }
+ ],
+ "validation_report": {
+  "split": "joint",
+  "rows": 0,
+  "violations": 0,
+  "notes": "joint run"
+ }
+}

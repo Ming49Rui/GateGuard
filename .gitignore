@@ -58,3 +58,4 @@ src/gateguard/bpf/guard_loader_bundle
 src/gateguard/bpf/atomic_switch_test
 src/gateguard/bpf/.install_state.json
 src/gateguard/bpf/guard_daemon
+runs/
