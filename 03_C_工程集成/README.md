@@ -33,6 +33,10 @@ C 的代码按 00 的所有权放在仓库根，不复制到本目录；从这�
 | CLI | [src/gateguard/cli.py](../src/gateguard/cli.py) |
 | 只读面板 | [src/gateguard/web/](../src/gateguard/web/) |
 | 恢复状态机骨架 | [src/gateguard/response/state.py](../src/gateguard/response/state.py) |
+| 恢复 job 编排 | [src/gateguard/response/service.py](../src/gateguard/response/service.py) |
+| 规格装配 | [scripts/assemble_specs.py](../scripts/assemble_specs.py)、[docs/notes/C-spec-assembly.md](../docs/notes/C-spec-assembly.md) |
+| 真实 TargetSpec 模板 | [examples/power_gateway/target.real.template.json](../examples/power_gateway/target.real.template.json) |
+| 沙箱登记说明 | [docs/notes/C-sandbox-registration.md](../docs/notes/C-sandbox-registration.md) |
 | 模拟网关包装 | [examples/power_gateway/](../examples/power_gateway/) |
 | 沙箱/预建脚本 | [scripts/setup_sandbox.sh](../scripts/setup_sandbox.sh)、[scripts/setup_live_tree.sh](../scripts/setup_live_tree.sh) |
 | systemd/部署 | [deploy/](../deploy/) |

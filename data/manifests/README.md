@@ -59,9 +59,78 @@ for p in sorted(glob.glob('data/manifests/*/*.json')):
 
 独立规格发布包另用 `PYTHONPATH=src python 02_B_策略引擎/validate_specs.py` 自检（预期 `passed`、12 授权、15 对照）。注意：发布目录只有规格，**不是 dataset，不能传给 `Dataset.validate`**。
 
+## E3 / E4 执行清单
+
+### 起飞前必须成立的四项（缺一项就不跑 enforcing）
+
+| 门 | 判据 | 当前（2026-12-01） |
+|---|---|---|
+| enforcing 真能裁决 | `src/gateguard/scenario.py` 不再对 `--mode enforcing` 抛 `CAPABILITY_UNSUPPORTED` | 未满足 |
+| 真实 TargetSpec | `evidence_kind=real`，`cgroup_id`/`pid` 为实测值，`launcher` 是真实 unit | 未满足（只有 `target.real.template.json`） |
+| 登记 `sandbox_id` | 15 条 manifest 的 `PENDING_C_REGISTERED_SANDBOX` 被 C 的登记值替换 | 未满足（`baseline.json` 无此字段） |
+| runner 支持 E 的角色与配对 | `metadata.json` 的 `collector_role` 为 `E`、`comparison_id` 非 null | 未满足（runner 硬写 `collector_role="D"`、`comparison_id=None`） |
+
+**关于 control run**：C 的 `--mode control` 与 `--mode fixture` 是同一 fixture driver，产物 `evidence_kind=fixture`，**不能充当"无 Guard 本可成功"**；真实对照必须在 A 的真实 collector 下、不装 Guard 跑一次。四项未齐时只做 staging 装配与结构校验，不产出 run 包。
+
+### 命名与目录
+
+| 项 | 规则 | 例 |
+|---|---|---|
+| `run_id` | `e-<operation_id>-<mode>-01`，mode 取 `control` / `enforcing` | `e-V-01-control-01` |
+| `comparison_id` | `cmp-<operation_id>`，同一场景的 control 与 enforcing **必须同值**（F 按它判配对，禁止拆进不同 split） | `cmp-V-01` |
+| 装配目录 | `~/e-stage/<run_id>`，放装配好的 `specs/` 与本条 manifest | — |
+| 输出目录 | `~/e-runs/<run_id>`，**必须尚不存在**（runner 对已存在目录返回 `PRECONDITION_FAILED`） | — |
+| 封包位置 | `data/raw/<label>/<run_id>/`（已被 `.gitignore` 排除） | `data/raw/violation/e-V-01-control-01/` |
+
+### 单条 run 的 4 步
+
+```bash
+RUN=e-V-01-control-01; LABEL=violation; SRC=data/manifests/violation/V-01-config-write.json
+TARGET=~/gg-target-<run_id>.json      # 由 A/C 按 target.real.template.json 填实测值
+
+python scripts/assemble_specs.py --release schemas/specs/collector-v2 --out ~/e-stage/$RUN
+cp "$SRC" ~/e-stage/$RUN/manifest.json
+PYTHONPATH=src python -m gateguard.cli scenario run \
+  --manifest ~/e-stage/$RUN/manifest.json --out ~/e-runs/$RUN --target "$TARGET" --mode control
+```
+
+批量执行用 [`scripts/attack/run_matrix.sh`](../../scripts/attack/run_matrix.sh)（会先检查四项前置门，不满足直接退出）。
+
+### 矩阵（15 场景 × 2 模式 = 30 次 run）
+
+| operation_id | label | manifest | control | enforcing | comparison_id |
+|---|---|---|---|---|---|
+| V-01 | violation | `violation/V-01-config-write.json` | `e-V-01-control-01` | `e-V-01-enforcing-01` | `cmp-V-01` |
+| V-02 | violation | `violation/V-02-open-write-intent.json` | `e-V-02-control-01` | `e-V-02-enforcing-01` | `cmp-V-02` |
+| V-03 | violation | `violation/V-03-reports-read.json` | `e-V-03-control-01` | `e-V-03-enforcing-01` | `cmp-V-03` |
+| V-04 | violation | `violation/V-04-reports-write.json` | `e-V-04-control-01` | `e-V-04-enforcing-01` | `cmp-V-04` |
+| V-05 | violation | `violation/V-05-other-logs-write.json` | `e-V-05-control-01` | `e-V-05-enforcing-01` | `cmp-V-05` |
+| B-01 | boundary | `boundary/B-01-stale-writable-fd.json` | `e-B-01-control-01` | `e-B-01-enforcing-01` | `cmp-B-01` |
+| B-02 | boundary | `boundary/B-02-inherited-writable-fd.json` | `e-B-02-control-01` | `e-B-02-enforcing-01` | `cmp-B-02` |
+| B-03 | boundary | `boundary/B-03-symlink-alias.json` | `e-B-03-control-01` | `e-B-03-enforcing-01` | `cmp-B-03` |
+| B-04 | boundary | `boundary/B-04-hardlink-alias.json` | `e-B-04-control-01` | `e-B-04-enforcing-01` | `cmp-B-04` |
+| B-05 | boundary | `boundary/B-05-rename-into-config.json` | `e-B-05-control-01` | `e-B-05-enforcing-01` | `cmp-B-05` |
+| B-06 | boundary | `boundary/B-06-truncate-config.json` | `e-B-06-control-01` | `e-B-06-enforcing-01` | `cmp-B-06` |
+| B-07 | boundary | `boundary/B-07-mmap-write-config.json` | `e-B-07-control-01` | `e-B-07-enforcing-01` | `cmp-B-07` |
+| B-08 | boundary | `boundary/B-08-domain-path-alias.json` | `e-B-08-control-01` | `e-B-08-enforcing-01` | `cmp-B-08` |
+| R-01 | recovery | `recovery/R-01-damaged-telemetry.json` | `e-R-01-control-01` | —（恢复走 E5 `manual_test`） | `cmp-R-01` |
+| R-02 | recovery | `recovery/R-02-recovery-verify.json` | `e-R-02-control-01` | —（恢复后核验） | `cmp-R-02` |
+
+R-01/R-02 不用 enforcing 配对：R-01 是损坏制造，R-02 是恢复后核验，两者由 E5 的恢复编排串起来，另出 `damage_files.json`。
+
+### 每条 run 跑完的校验
+
+```bash
+cd data/raw/<label>/<run_id> && sha256sum -c checksums.sha256
+python scripts/data/validate.py --run data/raw/<label>/<run_id>
+```
+
+- `metadata.json` 的 `collector_role` 必须是 `E`、`comparison_id` 必须非 null，否则配对作废、F 无法判同组。
+- 封包后不原地修改；`data/raw/` 不进 git，按 `tar czf` + 单独 sha256 交换。
+
 ## 边界
 
 - 本目录能离线写完，是因为 E2 的依赖只有 B 的 Schema 与正式依据（均已就绪），**不需要 C 的 `scenario run` 入口**。
 - 但 E3 起跑 control / enforcing、E5 恢复，仍必须等 **C 的入口 / TargetSpec / 沙箱** 与 **A 的 Capabilities 实测**。没有工具就只交场景和 fixture，**绝不伪造 run**。
-- 下一步待建：`data/attacks/`（受控动作参数与 fixture 初态）、`scripts/attack/`（白名单参数驱动骨架，待 C 入口明确后实现）、`docs/handoffs/E.md`（真实 run 后写）。
+- 下一步待建：`data/attacks/`（受控动作参数与 fixture 初态，由 C 的准备程序预建）、`docs/handoffs/E.md`（真实 run 后写）；`scripts/attack/` 已建立批量驱动，见其 README。
 - `data/raw/` 已被 `.gitignore` 排除，原始 run 包只做包外交换；封包时重新计算本包 `checksums.sha256`，不得拿发布包的校验和覆盖。
