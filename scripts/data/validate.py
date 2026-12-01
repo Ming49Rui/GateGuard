@@ -206,6 +206,7 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
             else:
                 specs[key] = payload
         operation_ids = _check_manifest_operations(rep, manifest, specs)
+        _check_basis_sources(rep, run_dir, specs)
         if label == "recovery" and not manifest.get("recovery_trigger"):
             rep.error("RECOVERY_TRIGGER_MISSING", "manifest.json.recovery_trigger", "recovery 场景必须声明触发方式")
         msid = manifest.get("service_id")
@@ -226,6 +227,12 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
     if isinstance(metadata, dict):
         _require_fields(rep, metadata, METADATA_FIELDS, "metadata.json", "metadata")
         _check_metadata(rep, metadata, run_dir.name, manifest)
+        if isinstance(metadata, dict) and not metadata.get("input_refs"):
+            rep.warn(
+                "INPUT_REFS_EMPTY",
+                "metadata.json.input_refs",
+                "未登记电力输入：分组会退化为 family/comparison，且无法回溯到输入来源（规范 §6.3 的 inputs/）",
+            )
     rep.check("metadata", "passed" if isinstance(metadata, dict) and not rep.has_code("METADATA_") else "failed")
 
     # --- 6 outcomes -----------------------------------------------------
@@ -425,6 +432,30 @@ def _check_basis_ref(rep: Report, basis: Any, locator: str, authorized: dict[str
         return  # BusinessSpec 未加载时上面已报错，不重复报未知授权
     if auth_id not in authorized:
         rep.error("BASIS_AUTH_UNKNOWN", f"{locator}.authorization_id", f"BusinessSpec 中不存在授权条目 {auth_id!r}")
+
+
+def _check_basis_sources(rep: Report, run_dir: Path, specs: dict[str, Any]) -> None:
+    """basis.source 非 URL 时必须是包内可解析文件（规范 §4.4 / §6.3 的 basis/）。
+
+    B 的 Dataset.validate 也会读这个文件；在 run 级先查出来，避免到 dataset 阶段
+    才报一个难定位的 "cannot read package file"。
+    """
+    for key, spec in specs.items():
+        for idx, basis in enumerate(spec.get("basis_refs") or []):
+            if not isinstance(basis, dict):
+                continue
+            source = basis.get("source")
+            if not isinstance(source, str) or not source:
+                continue
+            if source.startswith(("https://", "http://")):
+                continue
+            rel = source.split("#", 1)[0]
+            if not (run_dir / rel).is_file():
+                rep.error(
+                    "BASIS_SOURCE_MISSING",
+                    f"specs.{key}.basis_refs[{idx}].source",
+                    f"依据文件未随包交付：{rel}（规范 §6.3 要求放 basis/ 并纳入 checksum）",
+                )
 
 
 def _authorization_map(business_spec: dict[str, Any] | None) -> dict[str, str]:
