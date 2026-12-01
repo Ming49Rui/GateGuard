@@ -66,24 +66,31 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def _subjects() -> dict[str, Any]:
+    # 首版只有一个 collector（11 §4.1 / docs/首版范围）；reporter/maintainer 属后续扩展
     return {
         "schema_version": "3.1",
         "catalog_id": "cat-subjects",
         "version": "1",
         "basis_refs": BASIS,
         "subjects": [
-            {"subject_id": s, "service_id": s, "role": s, "description": f"{s} 服务主体", "basis_refs": ["basis-sim-1"]}
-            for s in ("collector", "reporter", "maintainer")
+            {
+                "subject_id": "collector",
+                "service_id": "collector",
+                "role": "collector",
+                "description": "唯一采集服务主体（首版）",
+                "basis_refs": ["basis-sim-1"],
+            }
         ],
     }
 
 
 def _resources() -> dict[str, Any]:
+    # managed_by 表达职责，不自动授予动作；reports 只放职责外测试文件，无服务负责
     managed = {
-        "config": ["maintainer"],
+        "config": ["collector"],
         "telemetry": ["collector"],
-        "reports": ["reporter"],
-        "logs": ["collector", "reporter", "maintainer"],
+        "reports": [],
+        "logs": ["collector"],
     }
     return {
         "schema_version": "3.1",
@@ -127,7 +134,8 @@ def _business() -> dict[str, Any]:
         "version": "1",
         "basis_refs": BASIS,
         "scope": [
-            {"subject_id": "collector", "resource_id": r} for r in ("config", "telemetry", "logs")
+            {"subject_id": "collector", "resource_id": r}
+            for r in ("config", "telemetry", "logs", "reports")
         ],
         "default_permission": "deny",
         "approval": {"reviewer": "组长", "reviewed_at": "2026-11-24T00:00:00Z", "status": "approved"},
@@ -136,11 +144,7 @@ def _business() -> dict[str, Any]:
             auth("auth-02", "collector", "telemetry", ".", "directory", True, 2, ["write", "create", "read"], "allow"),
             auth("auth-03", "collector", "config", ".", "directory", False, 1, ["write", "create"], "deny"),
             auth("auth-04", "collector", "reports", ".", "directory", False, 1, ["read", "write"], "deny"),
-            auth("auth-05", "reporter", "telemetry", ".", "directory", False, 1, ["read"], "allow"),
-            auth("auth-06", "reporter", "reports", ".", "directory", True, 2, ["write", "create"], "allow"),
-            auth("auth-07", "maintainer", "config", ".", "directory", False, 1, ["read", "write", "create"], "allow"),
             auth("auth-08", "collector", "logs", ".", "directory", True, 2, ["write", "create"], "allow"),
-            auth("auth-09", "reporter", "telemetry", ".", "directory", True, 2, ["write"], "deny"),
             # 11 §4.1：rename 不随目录放权，单独一条 deny 授权
             auth("auth-10", "collector", "telemetry", "a.jsonl", "exact", False, 0, ["rename"], "deny"),
         ],
