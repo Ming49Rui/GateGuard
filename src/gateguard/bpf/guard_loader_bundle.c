@@ -43,6 +43,7 @@ struct gg_rule_val  {
     __u8 allow; __u8 path_len; char relative_path[240];
 };
 struct gg_inode_key { __u64 ino; __u32 dev; __u32 reserved; };
+struct gg_active_val { __u32 slot; __u32 reserved; __u64 install_epoch; };
 
 #define PERM_BIT_READ  0x1u
 #define PERM_BIT_WRITE 0x2u
@@ -68,6 +69,7 @@ static char policy_version[64] = "";
 static char live_root[512] = "";
 static int declared_rule_count = -1, declared_scope_count = -1;
 static unsigned long long target_cgid = 0;
+static uint64_t install_epoch = 0;
 
 static int fail(const char *reason)
 {
@@ -110,6 +112,12 @@ static int parse_bundle(const char *path)
                 fclose(f); return -1;      /* uint64 严格解析，拒绝 0/溢出/垃圾 */
             }
             generation = (uint64_t)g;
+        } else if (!strncmp(line, "EPOCH ", 6)) {
+            errno = 0;
+            char *end = NULL;
+            unsigned long long e = strtoull(line + 6, &end, 10);
+            if (errno || end == line + 6 || *end != 0 || e == 0) { fclose(f); return -1; }
+            install_epoch = (uint64_t)e;
         } else if (!strncmp(line, "TARGET ", 7)) {
             errno = 0;
             char *end = NULL;
@@ -176,6 +184,7 @@ static int parse_bundle(const char *path)
 
     if (generation == 0 || live_root[0] == 0 || policy_version[0] == 0) return -1;
     if (target_cgid == 0) return -1;   /* 必须有 TARGET */
+    if (install_epoch == 0) return -1; /* 必须有 EPOCH（A 管理，与 binding_generation 独立） */
     if (declared_rule_count < 0 || declared_scope_count < 0) return -1;
     if (declared_rule_count != n_rules || declared_scope_count != n_scopes) return -1; /* 数与实际互证 */
     return 0;
@@ -196,7 +205,10 @@ static int build_generation(int *fds)
     fds[2] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_scope", sizeof(struct gg_scope_key),
                             sizeof(struct gg_scope_val), 4096, NULL);
     fds[3] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_rules", 16, 260, 4096, NULL);
-    for (int i = 0; i < 4; i++)
+    /* 第 5 张：inode 白名单（随代次切换，不再跨代残留） */
+    fds[4] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_inode", sizeof(struct gg_inode_key),
+                            4, 4096, NULL);
+    for (int i = 0; i < 5; i++)
         if (fds[i] < 0) return -1;
 
     __u64 cgid = (__u64)target_cgid;
@@ -243,7 +255,7 @@ int main(int argc, char **argv)
     struct guard *skel = guard__open_and_load();
     if (!skel) { free(rules); return fail("skeleton_load"); }
 
-    int gen_fds[4];
+    int gen_fds[5];
     if (build_generation(gen_fds) != 0) {
         guard__destroy(skel); free(rules); free(files);
         return fail("build_generation");
@@ -263,7 +275,7 @@ int main(int argc, char **argv)
         __u32 kdev = (__u32)((major(st.st_dev) << 20) | minor(st.st_dev));
         struct gg_inode_key ik = { (__u64)st.st_ino, kdev, 0 };
         __u32 zero_perm = 0;
-        if (bpf_map__update_elem(skel->maps.gg_inode, &ik, sizeof(ik), &zero_perm, 4, BPF_ANY)) {
+        if (bpf_map_update_elem(gen_fds[4], &ik, &zero_perm, BPF_ANY)) {
             guard__destroy(skel); free(rules); free(files); free(files);
             return fail("inode_update");
         }
@@ -286,9 +298,9 @@ int main(int argc, char **argv)
         __u32 val = (rules[i].k.action == 0) ? PERM_BIT_READ : PERM_BIT_WRITE;
         /* 同 inode 可能同时有 read 与 write 规则：合并位图 */
         __u32 got = 0;
-        if (bpf_map__lookup_elem(skel->maps.gg_inode, &ik, sizeof(ik), &got, 4, 0) == 0)
+        if (bpf_map_lookup_elem(gen_fds[4], &ik, &got) == 0)
             val |= got;
-        if (bpf_map__update_elem(skel->maps.gg_inode, &ik, sizeof(ik), &val, 4, BPF_ANY)) {
+        if (bpf_map_update_elem(gen_fds[4], &ik, &val, BPF_ANY)) {
             guard__destroy(skel); free(rules); free(files);
             return fail("inode_update");
         }
@@ -299,13 +311,16 @@ int main(int argc, char **argv)
     if (bpf_map__update_elem(skel->maps.gen_target, &slot, 4, &gen_fds[0], 4, BPF_ANY)
         || bpf_map__update_elem(skel->maps.gen_meta, &slot, 4, &gen_fds[1], 4, BPF_ANY)
         || bpf_map__update_elem(skel->maps.gen_scope, &slot, 4, &gen_fds[2], 4, BPF_ANY)
-        || bpf_map__update_elem(skel->maps.gen_rules, &slot, 4, &gen_fds[3], 4, BPF_ANY)) {
+        || bpf_map__update_elem(skel->maps.gen_rules, &slot, 4, &gen_fds[3], 4, BPF_ANY)
+        || bpf_map__update_elem(skel->maps.gen_inode, &slot, 4, &gen_fds[4], 4, BPF_ANY)) {
         guard__destroy(skel); free(rules); free(files);
         return fail("fill_slot");
     }
 
-    __u32 zero = 0, active = 0;
-    if (bpf_map__update_elem(skel->maps.gg_active, &zero, 4, &active, 4, BPF_ANY)) {
+    /* 一次 update 同时换槽位与安装代次：不存在中间态 */
+    __u32 zero = 0;
+    struct gg_active_val nav = { .slot = 0, .reserved = 0, .install_epoch = install_epoch };
+    if (bpf_map__update_elem(skel->maps.gg_active, &zero, 4, &nav, sizeof(nav), BPF_ANY)) {
         guard__destroy(skel); free(rules); free(files);
         return fail("activate");
     }
@@ -314,8 +329,9 @@ int main(int argc, char **argv)
 
     fprintf(stderr, "inode 白名单条目=%d，已 attach\n", inode_cnt);
     printf("RECEIPT status=installed map_abi_version=1 generation=%llu "
-           "rule_count=%d scope_count=%d policy_version=%s checksum=ok\n",
-           (unsigned long long)generation, n_rules, n_scopes, policy_version);
+           "install_epoch=%llu rule_count=%d scope_count=%d policy_version=%s checksum=ok\n",
+           (unsigned long long)generation, (unsigned long long)install_epoch,
+           n_rules, n_scopes, policy_version);
     fflush(stdout);
 
     /* 驻留：BPF 程序随进程存活 */

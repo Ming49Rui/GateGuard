@@ -263,7 +263,7 @@ def fnv1a32(s: str) -> int:
 | `gen_scope` | `ARRAY_OF_MAPS`（2 槽） | 每槽引用一张 scope 内层 hash |
 | `gen_rules` | `ARRAY_OF_MAPS`（2 槽） | 每槽引用一张 rules 内层 hash |
 | `gg_active` | `ARRAY`（1 项，u32） | 当前活跃代槽位（0/1），**切换唯一入口** |
-| `gg_inode` | `HASH` | 受保护文件的对象白名单（inode+dev → 动作位图），服务于 `file_permission` |
+| `gen_inode` | `ARRAY_OF_MAPS`（2 槽） | 受保护文件的对象白名单（inode+dev → 动作位图），**随代次整体切换**，服务于 `file_permission` |
 
 内层 map 模板用**字节数组视图**（`__u8[4]`/`__u8[8]`/`__u8[16]`/`__u8[56]`/`__u8[208]`/`__u8[260]`）声明，规避 bpftool 对跨内联 BTF 命名结构体引用的限制（`can't determine value size`）。
 
@@ -271,7 +271,19 @@ def fnv1a32(s: str) -> int:
 
 - 切换 = 一次 `update gg_active` 写 0 或 1。内核每次裁决先读 `gg_active` 取 slot，再用同一 slot 去四张 `gen_*` 取内层表 → **四表必然同代**。
 - 实测（`evidence/atomic-install.txt`，13 项 PASS）：初次安装、连续更新到另一槽、切回、旧代完整保留、失败不切换。
-- **未实现**：B 要求的 `install_epoch`（安装代次）与 C 的 `binding_generation` 分离。当前版本只切换槽位，未引入独立的安装代次计数器；同一实例连续更新的完整回滚语义仍需补测。
+- **`install_epoch` 已实现**（v1.2.1）：`gg_active` 的 value 扩展为
+
+```c
+struct gg_active_val {
+    __u32 slot;             /* 0/1 */
+    __u32 reserved;
+    __u64 install_epoch;    /* A 管理，每次成功安装递增 */
+};
+```
+
+  切换时**一次 update 同时写入 slot 与 install_epoch**，不存在「槽位已换、代次未换」的中间态。
+  `install_epoch` 由 A 持久化（`.install_state.json`，原子替换），重启不重置、不回绕；与 C 的 `binding_generation` **相互独立**（只改规则时后者不递增）。
+  实测见 `evidence/install-epoch-inode-gen.txt`。
 
 ### 13.3 资源根的内核表示（B 要求第一件事）
 

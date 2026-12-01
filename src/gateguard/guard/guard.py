@@ -60,6 +60,7 @@ class PreparedInstall:
     policy_version: str
     binding_generation: int
     checksum: str
+    install_epoch: int = 0     # 本次将分配的安装代次（与 binding_generation 独立）
     diagnostics: list = field(default_factory=list)
 
     def summary(self) -> dict:
@@ -69,6 +70,7 @@ class PreparedInstall:
             "rule_count": len(self.rules),
             "scope_count": len(self.scopes),
             "checksum": self.checksum,
+            "install_epoch": self.install_epoch,
             "prepared": True,
             "installed": False,   # 准备阶段永远不是已安装
         }
@@ -86,6 +88,7 @@ class InstallReceipt:
     policy_version: str
     checksum_verified: bool
     runtime_verified: bool       # 是否在真实内核上验证
+    install_epoch: int = 0       # A 管理的安装代次（与 binding_generation 独立）
     reason: str = ""
     diagnostics: list = field(default_factory=list)
 
@@ -98,6 +101,7 @@ class InstallReceipt:
             "policy_version": self.policy_version,
             "checksum_verified": self.checksum_verified,
             "runtime_verified": self.runtime_verified,
+            "install_epoch": self.install_epoch,
             "reason": self.reason, "diagnostics": self.diagnostics,
         }
 
@@ -124,7 +128,6 @@ class Guard:
     def __init__(self, loader_dir: str | Path | None = None):
         self._loader_dir = Path(loader_dir) if loader_dir else None
         self._installed = None            # 上一次成功安装的 InstallReceipt
-        self._installed_version = None    # 当前已安装的 policy_version（CAS 基准）
         self._mode = None
         self._loader_proc = None
 
@@ -277,15 +280,19 @@ class Guard:
 
         # 6. CAS：expected_version 与「当前已安装旧版本」比较
         if expected_version is not None:
-            if self._installed_version is None:
+            current = self._load_state().get("policy_version")
+            if current is None:
                 raise GuardError(
                     f"指定了 expected_version={expected_version}，但当前没有已安装版本")
-            if expected_version != self._installed_version:
+            if expected_version != current:
                 raise GuardError(
-                    f"CAS 失败：期望当前已安装 {expected_version}，实际 {self._installed_version}")
+                    f"CAS 失败：期望当前已安装 {expected_version}，实际 {current}")
 
         # 7. 编译规则：路径由 Bindings 资源根拼接（R3）
         prepared = self._compile(bundle, bindings, capabilities)
+        # 分配安装代次：在持久化状态上 +1（与 binding_generation 相互独立）
+        st = self._load_state()
+        prepared.install_epoch = int(st.get("install_epoch") or 0) + 1
         return prepared
 
     def _compile(self, bundle: dict, bindings: dict, capabilities: dict) -> PreparedInstall:
@@ -396,6 +403,8 @@ class Guard:
             if receipt.installed:
                 # 加载器需驻留以维持 BPF 程序；保留引用，不等待退出
                 self._loader_proc = proc
+                # 安装成功：持久化代次与版本（重启不重置，也不回绕）
+                self._save_state(prepared.install_epoch, prepared.policy_version)
             else:
                 proc.terminate()
                 try:
@@ -431,6 +440,27 @@ class Guard:
                 break
         return Guard._parse_receipt(buf, prepared)
 
+    # ---------- 安装代次持久化（B：禁止重启重置/回绕） ----------
+
+    def _state_path(self) -> Path:
+        base = self._loader_dir or (Path(__file__).resolve().parent.parent / "bpf")
+        return Path(base) / ".install_state.json"
+
+    def _load_state(self) -> dict:
+        try:
+            return json.loads(self._state_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"install_epoch": 0, "policy_version": None}
+
+    def _save_state(self, epoch: int, policy_version: str) -> None:
+        path = self._state_path()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"install_epoch": epoch,
+                                   "policy_version": policy_version,
+                                   "saved_at": _utc_now()}, ensure_ascii=False),
+                       encoding="utf-8")
+        os.replace(tmp, path)      # 原子替换
+
     def _find_loader(self) -> Path | None:
         if self._loader_dir:
             p = self._loader_dir / LOADER_NAME
@@ -452,6 +482,7 @@ class Guard:
             raise GuardError(f"bindings.target.cgroup_id 非法：{cgid!r}")
         lines = [
             f"TARGET {cgid}",
+            f"EPOCH {prepared.install_epoch}",
             f"POLICY_VERSION {prepared.policy_version}",
             f"GENERATION {prepared.binding_generation}",
             f"LIVE_ROOT {self._live_root(prepared)}",
@@ -512,6 +543,7 @@ class Guard:
             policy_version=kv.get("policy_version", ""),
             checksum_verified=kv.get("checksum") == "ok",
             runtime_verified=ok,
+            install_epoch=int(kv.get("install_epoch", 0)),
             reason=kv.get("reason", ""),
         )
 

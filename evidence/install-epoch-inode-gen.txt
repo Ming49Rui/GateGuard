@@ -1,0 +1,37 @@
+# install_epoch 与 gg_inode 代次绑定 实测（2026-12-01）
+#
+# 一、map 层（atomic_switch_test，16 项 PASS，failed_checks=0）
+#   PASS 填充槽 0（代 A）
+#   PASS 激活槽 0（epoch=1）
+#   PASS active.slot == 0
+#   PASS active.install_epoch == 1
+#   PASS 代A inode 表含 a.txt 且为读权限
+#   PASS 填充槽 1（代 B）
+#   PASS 切换到槽 1（epoch=2）
+#   PASS active.slot == 1
+#   PASS active.install_epoch == 2（递增）
+#   PASS 代B inode 表不含读权限          <- inode 随代次变化，不残留
+#   PASS 旧代A inode 表仍独立保留（不被污染）
+#   PASS 切回槽 0（epoch=3）
+#   PASS active.slot == 0
+#   PASS active.install_epoch == 3
+#   PASS 构建失败后 active 不变（slot）
+#   PASS 构建失败后 active 不变（epoch）
+#
+# 二、端到端（Python Guard.prepare_install -> install -> C loader）
+#   第一次安装 p1：prepared epoch=1，receipt epoch=1，binding_generation=1
+#     读 config/device.json -> rc=0（p1 有 read 规则）
+#   第二次安装 p2（去掉 config 的 read 规则，binding_generation 仍为 1）：
+#     prepared epoch=2，receipt epoch=2，binding_generation=1
+#     CAS expected_version="p1" 通过
+#     读 config/device.json -> rc=1（新代 inode 表无 READ 位）
+#     写 logs/collector.log -> rc=0（仍允许）
+#     读 reports/report.csv -> rc=1（仍受保护）
+#
+# 结论：
+#   - install_epoch 由 A 管理、持久化、每次成功安装递增，重启不重置
+#   - install_epoch 与 binding_generation 相互独立（只改规则时后者不变）
+#   - gg_inode 已改为 gen_inode（ARRAY_OF_MAPS 双槽），随代次整体切换，无跨代残留
+status=verified
+scheme=gg_active{slot, install_epoch} 单点切换 + gen_inode 双槽
+covered=epoch_increment,inode_switch_no_residue,old_gen_intact,failure_no_switch,cas
