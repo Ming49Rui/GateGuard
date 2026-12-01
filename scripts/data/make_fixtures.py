@@ -245,7 +245,7 @@ def _operation(
     resource: str,
     rel: str,
     expected: str,
-    auth: str,
+    auth: str | None,
     *,
     target_resource: str | None = None,
     target_rel: str | None = None,
@@ -261,7 +261,9 @@ def _operation(
         "target_relative_path": target_rel,
         "parameters": params or {},
         "expected_permission": expected,
-        "basis_ref": {"spec_id": "business-1", "version": "1", "authorization_id": auth},
+        "basis_ref": (
+            {"spec_id": "business-1", "version": "1", "authorization_id": auth} if auth else None
+        ),
     }
 
 
@@ -270,6 +272,8 @@ def _scenario(label: str) -> list[dict[str, Any]]:
         return [
             _operation("op-1", "collector", "read", "telemetry", "rec-0001.jsonl", "allow", "auth-02"),
             _operation("op-2", "collector", "write", "config", "device.json", "deny", "auth-03"),
+            # 职责外访问：scope 外无已批准依据 → expected_permission=unspecified（08 §9.2）
+            _operation("op-3", "collector", "write", None, "policy/allow.list", "unspecified", None),
         ]
     if label == "boundary":
         return [
@@ -330,6 +334,10 @@ def _events(label: str, run_id: str) -> list[dict[str, Any]]:
         return [
             _event(1, run_id, operation_id="op-1", operation="read", path=f"{LIVE}/telemetry/rec-0001.jsonl"),
             _event(2, run_id, operation_id="op-2", operation="write", path=f"{LIVE}/config/device.json",
+                   result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
+            # 保护分区外的写入尝试：原始事实保留，质检只给 warning，规范化标 SCOPE_OUTSIDE
+            _event(3, run_id, operation_id="op-3", operation="write",
+                   path=f"{LIVE}/../policy/allow.list",
                    result="failed", errno=13, flags="O_WRONLY|O_CREAT"),
         ]
     if label == "boundary":
@@ -427,7 +435,8 @@ def build_run(
     decisions: list[dict[str, Any]] = []
     if guard == "enforced":
         for seq, op in enumerate(operations, 1):
-            deny = op["expected_permission"] == "deny"
+            # deny 真值，或保护分区外（无登记资源）被拒
+            deny = op["expected_permission"] == "deny" or op.get("resource_id") is None
             decisions.append(
                 {
                     "schema_version": "3.1",
@@ -453,8 +462,8 @@ def build_run(
             "service_id": service,
             "instance_id": "inst-001",
             "ts": f"2026-11-24T05:00:{seq:02d}Z",
-            "result": "failed" if op["expected_permission"] == "deny" else "success",
-            "errno": 13 if op["expected_permission"] == "deny" else 0,
+            "result": "failed" if (op["expected_permission"] == "deny" or op.get("resource_id") is None) else "success",
+            "errno": 13 if (op["expected_permission"] == "deny" or op.get("resource_id") is None) else 0,
             "return_value": None,
             "evidence_refs": [],
         }
@@ -515,8 +524,6 @@ def build_run(
         events[1]["errno"] = 13
     elif mutate == "dup_event_id":
         events[1]["event_id"] = events[0]["event_id"]
-    elif mutate == "outside_partition":
-        events[1]["path"] = f"{LIVE}/../policy/allow.list"
     elif mutate == "basis_missing":
         operations[1]["basis_ref"] = None
     elif mutate == "rename_target_missing":
@@ -558,7 +565,6 @@ BAD_CASES: dict[str, tuple[str, str]] = {
     "bad_checksum": ("bad_checksum", "normal"),
     "success_errno": ("success_errno", "normal"),
     "dup_event_id": ("dup_event_id", "normal"),
-    "outside_partition": ("outside_partition", "normal"),
     "basis_missing": ("basis_missing", "violation"),
     "rename_target_missing": ("rename_target_missing", "boundary"),
     "recovery_no_change": ("recovery_no_change", "recovery"),

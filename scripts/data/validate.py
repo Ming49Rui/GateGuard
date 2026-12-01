@@ -126,6 +126,7 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
     clock_ids: set[Any] = set()
     event_run_ids: set[Any] = set()
     event_services: set[Any] = set()
+    outside = 0
     for lineno, ev in iter_jsonl(run_dir / "events.jsonl", rep, "events.jsonl"):
         loc = f"events.jsonl:{lineno}"
         events.append(ev)
@@ -156,7 +157,13 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
             rep.warn("EVIDENCE_NOT_REAL", f"{loc}.evidence_kind", "主机访问证据应为 real")
         problem = partition_problem(ev.get("path"))
         if problem:
-            rep.error("PATH_OUTSIDE_PARTITIONS", f"{loc}.path", problem)
+            # 12 §6.6：职责外访问本身可能是测试证据，不能仅因越界路径就判为坏数据
+            rep.warn(
+                "PATH_OUTSIDE_SCOPE",
+                f"{loc}.path",
+                f"{problem}；作为职责外访问证据保留，规范化标 unresolved/SCOPE_OUTSIDE，不进学习准入",
+            )
+            outside += 1
         if ev.get("run_id") is not None:
             event_run_ids.add(ev.get("run_id"))
         if ev.get("service_id") is not None:
@@ -168,6 +175,12 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
         rep.error("RUN_ID_DIR_MISMATCH", "events.jsonl", f"事件 run_id 与目录名 {run_dir.name} 不一致")
     if len(clock_ids) > 1:
         rep.warn("CLOCK_ID_MIXED", "events.jsonl", f"混用多个 clock_id：{sorted(map(str, clock_ids))}")
+    if outside:
+        rep.info(
+            "SCOPE_OUTSIDE_EVIDENCE",
+            "events.jsonl",
+            f"{outside} 条事件位于保护分区外：作为职责外访问证据保留，规范化标 unresolved，不进入学习准入",
+        )
     rep.check(
         "events",
         "passed" if events and not rep.has_code(("FIELD_", "EVENT_ID_DUP", "TS_INVALID", "ENUM_INVALID")) else "failed",

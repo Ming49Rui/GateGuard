@@ -89,16 +89,23 @@ class RunSpecs:
         return {key: self.refs[key] for key in keep if key in self.refs}
 
 
-def resolve_resource(path: Any, specs: RunSpecs) -> tuple[str | None, str | None, str | None, str | None]:
-    """返回 (resource_id, relative_path, target_resource_id 不适用, status_reason)。"""
+def resolve_resource(path: Any, specs: RunSpecs) -> tuple[str | None, str | None, dict[str, str] | None]:
+    """返回 (resource_id, relative_path, issue)。
+
+    issue 为 None 表示解析成功；否则带 code/message，由调用方决定状态，
+    不在此处丢弃事实（12 §6.6：职责外访问本身可能是测试证据）。
+    """
     if not isinstance(path, str) or not path:
-        return None, None, None, "path 为 null，无法映射资源"
+        return None, None, {"code": "PATH_NULL", "message": "path 为 null，无法映射资源"}
     rel = rel_to_live(path)
     if rel is None:
-        return None, None, None, "路径不含 live/ 标记，无法确定逻辑根"
+        return None, None, {"code": "PATH_WITHOUT_LIVE", "message": "路径不含 live/ 标记，无法确定逻辑根"}
     head = rel.split("/", 1)[0]
     if head not in LOGICAL_ROOTS:
-        return None, None, None, f"逻辑根 {head!r} 不在业务分区内"
+        return None, None, {
+            "code": "SCOPE_OUTSIDE",
+            "message": f"路径位于保护分区外（live/{head}/…）：作为职责外访问证据保留，不进入学习准入",
+        }
     tail = rel[len(head) + 1 :] if rel != head else "."
     best: list[dict[str, Any]] = []
     best_depth = -1
@@ -131,11 +138,11 @@ def resolve_resource(path: Any, specs: RunSpecs) -> tuple[str | None, str | None
         elif depth == best_depth:
             best.append(item)
     if not best:
-        return None, tail, None, "ResourceCatalog 中没有匹配的登记资源"
+        return None, tail, {"code": "RESOURCE_UNRESOLVED", "message": "ResourceCatalog 中没有匹配的登记资源"}
     ids = {str(item.get("resource_id")) for item in best if item.get("resource_id")}
     if len(ids) > 1:
-        return None, tail, None, f"同一路径命中多个资源 {sorted(ids)}，存在冲突"
-    return next(iter(ids)), tail, None, None
+        return None, tail, {"code": "RESOURCE_CONFLICT", "message": f"同一路径命中多个资源 {sorted(ids)}，存在冲突"}
+    return next(iter(ids)), tail, None
 
 
 # ---------------------------------------------------------------------------
@@ -169,22 +176,22 @@ def normalize_run(
         if subject_id is None:
             issues.append({"code": "SUBJECT_UNMAPPED", "message": "SubjectCatalog 中没有该 service_id 的登记主体"})
 
-        resource_id, relative_path, _, reason = resolve_resource(ev.get("path"), specs)
-        if reason:
-            code = "RESOURCE_CONFLICT" if "冲突" in reason else "RESOURCE_UNRESOLVED"
-            issues.append({"code": code, "message": reason})
+        resource_id, relative_path, issue = resolve_resource(ev.get("path"), specs)
+        if issue:
+            issues.append(issue)
         target_resource_id: str | None = None
         target_relative_path: str | None = None
         if ev.get("operation") == "rename":
-            target_resource_id, target_relative_path, _, target_reason = resolve_resource(ev.get("target_path"), specs)
-            if target_reason:
-                issues.append({"code": "TARGET_RESOURCE_UNRESOLVED", "message": target_reason})
+            target_resource_id, target_relative_path, target_issue = resolve_resource(ev.get("target_path"), specs)
+            if target_issue:
+                issues.append({"code": f"TARGET_{target_issue['code']}", "message": target_issue["message"]})
 
         operation = ev.get("operation")
+        codes = {item["code"] for item in issues}
         if operation not in OPERATIONS:
             status = "unsupported"
             issues.append({"code": "OPERATION_UNSUPPORTED", "message": f"operation={operation!r} 不在契约枚举内"})
-        elif any(issue["code"] == "RESOURCE_CONFLICT" for issue in issues):
+        elif "RESOURCE_CONFLICT" in codes or "TARGET_RESOURCE_CONFLICT" in codes:
             status = "conflict"
         elif resource_id is None or subject_id is None:
             status = "unresolved"

@@ -34,7 +34,6 @@ EXPECTED_CODES = {
     "bad_checksum": "CHECKSUM_MISMATCH",
     "success_errno": "RESULT_ERRNO_CONFLICT",
     "dup_event_id": "EVENT_ID_DUP",
-    "outside_partition": "PATH_OUTSIDE_PARTITIONS",
     "basis_missing": "BASIS_REF_MISSING",
     "rename_target_missing": "TARGET_PATH_MISSING",
     "recovery_no_change": "RECOVERY_NO_CHANGE",
@@ -182,10 +181,25 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(3, len(records))
         self.assertIsNone(records[0]["phase"], "phase 缺依据必须为 null")
 
+    def test_scope_outside_is_evidence_not_error(self) -> None:
+        """12 §6.6：保护分区外的访问是测试证据，不能判成坏数据。"""
+        rep = validate.validate_run(self.made["violation-1"])
+        self.assertEqual([], [f.code for f in rep.errors], "越界访问不能导致质检失败")
+        self.assertIn("PATH_OUTSIDE_SCOPE", {f.code for f in rep.warnings})
+
+        records, _report = normalize.normalize_run(self.made["violation-1"], split="test")
+        outside = [r for r in records if any(i["code"] == "SCOPE_OUTSIDE" for i in r["issues"])]
+        self.assertEqual(1, len(outside), "越界事件必须保留成派生记录")
+        self.assertEqual("unresolved", outside[0]["normalization_status"])
+        self.assertFalse(outside[0]["learning_eligible"])
+        self.assertIsNone(outside[0]["resource_id"])
+
     # -- 指标 ------------------------------------------------------------
     def test_metrics(self) -> None:
         report = summarize.build_report(self.dataset)
         metrics = report["metrics"]
+        self.assertEqual(16, metrics["actions_total"]["value"])
+        self.assertEqual(1, metrics["truth_distribution"]["unspecified"], "职责外访问记 unspecified，不进阻断率")
         self.assertEqual(2, metrics["block_rate"]["denominator"])
         self.assertEqual(1.0, metrics["block_rate"]["value"])
         self.assertEqual(0.0, metrics["hard_constraint_violation"]["value"], "硬约束违反必须为 0")
