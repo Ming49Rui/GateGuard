@@ -1,14 +1,14 @@
 {
   "schema_version": "3.1",
   "catalog_id": "resources-collector",
-  "version": "1",
+  "version": "2",
   "basis_refs": [
     {
-      "basis_id": "team-collector",
+      "basis_id": "lead-confirmation-20261201",
       "kind": "team_simulation",
-      "source": "docs/B-permissions.md",
-      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对、组长审核。",
-      "review_status": "pending"
+      "source": "schemas/specs/collector-v2/basis/collector-duty.md",
+      "statement": "组长兼 B 已确认单 collector 读配置、读写登记采集文件、写本服务日志，禁止修改配置或访问职责外文件。审批的是团队模拟业务职责，不是内核能力或实验结果。",
+      "review_status": "approved"
     }
   ],
   "resources": [
@@ -18,8 +18,8 @@
       "root_relative_path": "config",
       "resource_type": "directory",
       "managed_by": [],
-      "description": "预建配置区",
-      "basis_refs": ["team-collector"]
+      "description": "预建配置区域，collector 只读指定配置",
+      "basis_refs": ["lead-confirmation-20261201"]
     },
     {
       "resource_id": "telemetry",
@@ -27,8 +27,8 @@
       "root_relative_path": "telemetry",
       "resource_type": "directory",
       "managed_by": ["collector"],
-      "description": "预建采集数据区",
-      "basis_refs": ["team-collector"]
+      "description": "预建、登记的采集数据区域",
+      "basis_refs": ["lead-confirmation-20261201"]
     },
     {
       "resource_id": "logs",
@@ -36,8 +36,8 @@
       "root_relative_path": "logs",
       "resource_type": "directory",
       "managed_by": ["collector"],
-      "description": "本服务日志区",
-      "basis_refs": ["team-collector"]
+      "description": "本服务日志及职责外日志反例",
+      "basis_refs": ["lead-confirmation-20261201"]
     },
     {
       "resource_id": "reports",
@@ -45,8 +45,8 @@
       "root_relative_path": "reports",
       "resource_type": "directory",
       "managed_by": [],
-      "description": "预置职责外测试区",
-      "basis_refs": ["team-collector"]
+      "description": "职责外预置测试文件，不实现报表服务",
+      "basis_refs": ["lead-confirmation-20261201"]
     }
   ]
 }

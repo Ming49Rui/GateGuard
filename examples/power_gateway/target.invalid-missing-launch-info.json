@@ -1,0 +1,7 @@
+{
+  "service_id": "collector",
+  "instance_id": "collector-invalid-001",
+  "cgroup_path": "/sys/fs/cgroup/gateguard-fixture/collector-invalid-001",
+  "cgroup_id": null,
+  "pid": null
+}

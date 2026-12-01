@@ -12,7 +12,8 @@
 - 预建准备入口：`scripts/setup_live_tree.sh`，可从 D 的 live 原型复制 config/telemetry/logs/reports，也可创建空树；collector 不建树。
 - J1 样例：
   - `examples/power_gateway/target.json`：B `TargetSpec` 校验通过；
-  - `examples/power_gateway/resources.json`：B `ResourceCatalog` 校验通过。
+  - `examples/power_gateway/resources.json`：已对齐 `collector-v2` 的 approved basis（`lead-confirmation-20261201`）和四根资源；
+  - 负例：缺 `launch_info`、相对 `cgroup_path`、`evidence_kind=synthetic`、`root_relative_path=../config`，均由 B 模型拒绝。
 - Fixture ScenarioRunner：`src/gateguard/scenario.py`。
   - 校验 `ScenarioManifest`、`TargetSpec`；
   - 复制 specs 并核对 sha256；
@@ -46,6 +47,7 @@
 - 只读面板：`GET /` 200，`GET /healthz` 200，`POST /` 405。
 - `deploy/render_units.sh` 能渲染三个 unit；guard unit 因 A 的可执行文件不存在，`systemd-analyze verify` 报缺失，符合预期。
 - 恢复状态机测试：正常路径 8 步到 restored；跳步被拒绝；failed→rescue_required 可用。
+- 分支已合并最新 `main`（`db97ec7`），当前为 `c/collector-fixture-panel`。
 - 所有运行均为 fixture；没有真实进程、cgroup、syscall 或内核拦截。
 
 ## 未完成 / 不能声称
