@@ -1,0 +1,136 @@
+{
+  "contract_version": "B-recovery-1",
+  "error": null,
+  "evidence_kind": "fixture",
+  "file_checks": {
+    "detail": "Simulated fixture check only.",
+    "evidence_refs": [
+      {
+        "id": "fixture:proof",
+        "path": "evidence/fixture-proof.json",
+        "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+        "version": "1"
+      }
+    ],
+    "status": "passed"
+  },
+  "finished_at": "2026-12-01T00:00:13Z",
+  "health_checks": {
+    "instance_id": "fixture:collector:new",
+    "new_sample_ref": {
+      "id": "fixture:sample:11",
+      "path": "evidence/new-sample.json",
+      "sha256": "3bbc2e24e40ea24363664eba06e32e590a100482fbe679d2885a046117254b9b",
+      "version": "1"
+    },
+    "new_sample_sequence": 11,
+    "observed_at": "2026-12-01T00:00:12.500000Z",
+    "verification": {
+      "detail": "Simulated fixture check only.",
+      "evidence_refs": [
+        {
+          "id": "fixture:proof",
+          "path": "evidence/fixture-proof.json",
+          "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+          "version": "1"
+        }
+      ],
+      "status": "passed"
+    }
+  },
+  "incident_id": "fixture:incident:1",
+  "instance_id": "fixture:collector:old",
+  "loss_measurement": {
+    "after_ref": {
+      "id": "fixture:after",
+      "path": "evidence/after.json",
+      "sha256": "4c0a3d5f6be53255c437c4fdee2a9a07ef9cbd3cf0ca8f7bfb6a02f9951c2eb0",
+      "version": "1"
+    },
+    "before_ref": {
+      "id": "fixture:before",
+      "path": "evidence/before.json",
+      "sha256": "6c8225e711cffc6a429e563016a580f047b7e6a5b416b74d1edc02502684f0a2",
+      "version": "1"
+    },
+    "last_legitimate_at": "2026-12-01T00:00:09Z",
+    "method": "synthetic set difference by legitimate record ID; byte loss not measured",
+    "recovery_point_last_record_at": "2026-12-01T00:00:07Z",
+    "status": "measured"
+  },
+  "lost_legitimate_bytes": null,
+  "lost_legitimate_records": 2,
+  "metadata_checks": {
+    "detail": "Simulated fixture check only.",
+    "evidence_refs": [
+      {
+        "id": "fixture:proof",
+        "path": "evidence/fixture-proof.json",
+        "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+        "version": "1"
+      }
+    ],
+    "status": "passed"
+  },
+  "outcome": "restored",
+  "process_checks": {
+    "populated": 0,
+    "references_released": true,
+    "verification": {
+      "detail": "Simulated fixture check only.",
+      "evidence_refs": [
+        {
+          "id": "fixture:proof",
+          "path": "evidence/fixture-proof.json",
+          "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+          "version": "1"
+        }
+      ],
+      "status": "passed"
+    }
+  },
+  "protection_checks": {
+    "install_receipt_ref": {
+      "id": "fixture:proof",
+      "path": "evidence/fixture-proof.json",
+      "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+      "version": "1"
+    },
+    "new_binding_id": "fixture:binding:new",
+    "new_generation": 2,
+    "old_binding_id": "fixture:binding:old",
+    "old_generation": 1,
+    "policy_version": "profile:fixture",
+    "verification": {
+      "detail": "Simulated fixture check only.",
+      "evidence_refs": [
+        {
+          "id": "fixture:proof",
+          "path": "evidence/fixture-proof.json",
+          "sha256": "60426bca724c09eea717eb7034ea7d6abb610f465fa00ebc643150ebba871322",
+          "version": "1"
+        }
+      ],
+      "status": "passed"
+    }
+  },
+  "recovered_instance_id": "fixture:collector:new",
+  "recovery_point_id": "fixture:snapshot:1",
+  "report_id": "fixture:report:1",
+  "rpo_ms": 2000,
+  "rto_ms": 1500,
+  "run_id": "fixture:run:recovery",
+  "runtime_verified": false,
+  "schema_version": "3.1",
+  "service_id": "collector",
+  "started_at": "2026-12-01T00:00:11Z",
+  "timing": {
+    "clock_id": "fixture-monotonic",
+    "finish_monotonic_ns": 3000000000,
+    "healthy_monotonic_ns": 2500000000,
+    "start_monotonic_ns": 1000000000
+  },
+  "unchecked_items": [
+    "Legitimate byte loss was not measured; all checks and identities are synthetic."
+  ]
+}

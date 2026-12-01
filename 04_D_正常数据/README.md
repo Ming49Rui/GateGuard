@@ -26,8 +26,11 @@ D 的产物全部留在本目录内，目录结构对应 08 §4，将来可整�
 | [data/workloads/](data/workloads/README.md) | 4 份业务配置（批次、质量规则、重启策略），给 C 的提案 |
 | [data/manifests/normal/](data/manifests/normal/README.md) | B 的五个规格副本 + 4 个 `label=normal` 的 ScenarioManifest |
 | [data/raw/](data/raw/README.md) | 4 个 fixture run 包（启动/重启/换输入/独立检查） |
-| [scripts/data/prepare_power.py](scripts/data/prepare_power.py) | 唯一生成入口：`inputs` / `manifests` / `runs` / `verify` |
+| [data/run-bundles/](data/run-bundles/normal-start-001/README.md) | 4 个**可直接交给 C 运行**的场景包：`manifest.json` + `specs/` + `basis/` + `inputs/` + `target.template.json` |
+| [scripts/data/prepare_power.py](scripts/data/prepare_power.py) | 唯一生成入口：`inputs` / `manifests` / `runs` / `bundles` / `verify` |
+| [scripts/data/check_real_run.py](scripts/data/check_real_run.py) | 真实 run 验收检查器：证据是否 real、记录是否新增、有没有误拦截 |
 | [docs/data-normal.md](docs/data-normal.md) | 输入、场景覆盖、命令、已检查/未检查项的完整说明 |
+| [docs/real-run-plan.md](docs/real-run-plan.md) | 真实运行计划：给 C 的对接契约、场景清单、验收顺序 |
 | [docs/handoffs/D.md](docs/handoffs/D.md) | 交接记录：文件、命令与退出码、hash、下一角色输入 |
 
 覆盖启动、持续采样、停止/重启、换输入、独立正常检查；缺测与非法输入**保留并标记**，
