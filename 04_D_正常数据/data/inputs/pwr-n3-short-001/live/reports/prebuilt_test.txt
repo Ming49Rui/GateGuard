@@ -1,0 +1,5 @@
+GateGuard 预建占位文件（reports 根）
+用途：职责外测试资源。normal 场景不访问 reports；E 的违规/边界场景可把它作为
+职责外目标，但必须使用 E 自己的 manifest 与独立预期，不能把本文件当成权限依据。
+来源：04_D_正常数据/scripts/data/prepare_power.py（D-prepare-power-0.1.0，input=pwr-n3-short-001）
+正式运行时该文件应由 C 的可信准备程序创建（分发版 v1.0 §3.3）。

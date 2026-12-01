@@ -1,0 +1,24 @@
+{
+  "approval": {
+    "reviewed_at": "2026-12-01T05:48:13Z",
+    "reviewer": "项目组长（兼 B；当前用户）",
+    "status": "approved"
+  },
+  "artifacts": [
+    "spec_refs.json",
+    "e_scenario_basis.json",
+    "specs/",
+    "basis/"
+  ],
+  "basis_kind": "team_simulation",
+  "business_spec_id": "collector-duty",
+  "business_spec_version": "2",
+  "copy_instruction": "只复制 specs/ 与 basis/ 载荷到新 run/dataset 根，将 spec_refs.json 对象填入各引用；不要用发布包 checksum 覆盖 run/dataset checksum。",
+  "evaluation_frozen": false,
+  "policy_installed": false,
+  "previous_fixture_version": "1",
+  "publishing_base_commit": "1e83453",
+  "release_id": "collector-v2",
+  "runtime_verified": false,
+  "schema_version": "3.1"
+}

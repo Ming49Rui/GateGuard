@@ -1,0 +1,60 @@
+# B 首批交接：共同格式与精确规则
+
+日期 2026-12-01；实现 B-0.1.0；schema 3.1。范围为用户确认的第 1—3 阶段：权限表草案、共同模型/校验、精确规则生成/判断/解释/正常回放。
+
+## 2026-12-01 后续：业务依据版本 2
+
+用户已明确兼任组长/B 并确认权限边界。本次在 `schemas/specs/collector-v2/` 发布 approved 的 BusinessSpec 版本 2、完整配套规格/hash和 15 个 E 场景引用；见 [E 交接文件](../E_权限依据交接.md)。下方首批 fixture 的 pending 和未测记录保持为历史事实，不回填审批。C 的真实动作、A 的能力及正式策略安装/恢复仍待验证。
+
+版本 2 保留 duty-config/duty-telemetry/duty-logs，并给禁止项新增编号；本版采集允许项只涵盖 readings.jsonl。原始 open 与写权限请求分别处理，别名须真实对象证据。
+
+## 文件和入口
+
+- src/gateguard/contracts/：模型、Schema 定义、错误、包读取和 Dataset.validate。
+- src/gateguard/policy/：exact、judge、explain、validate_replay；guard/decision.py 为共享离线判断。
+- schemas/：可导出的 JSON Schema 与正反 fixture。
+- 02_B_策略引擎/make_demo.py、run_demo.py、export_schema.py：B 专用样例/演示/导出，未新增 C 的 gateguard.cli。
+- tests/b/test_policy.py：关键权限、数据一致性、隔离和失败用例。
+- docs/B-permissions.md、data-contract.md、interfaces.md、policy.md：依据、字段、API 和方法；notes/B-contract-implementation.md 写 A/C/F 对接差异。
+
+## 环境与复现
+
+本机仓库根 .venv：Python 3.12.14，纯标准库；未改现有 Python 3.9、根依赖或 A/C/F 程序。PowerShell 先将 PYTHONPATH 设为仓库 src，PYTHONUTF8=1。
+
+```powershell
+& '.\.venv\Scripts\python.exe' -m unittest discover -s tests/b -v
+& '.\.venv\Scripts\python.exe' '02_B_策略引擎/run_demo.py' --out tmp/b-demo
+```
+
+输出目录必须是新的。具体输出与查看方法见 [B README](../../02_B_策略引擎/README.md)。演示预期有 3 条精确规则：读配置、写采集和日志允许；写配置拒绝；全部为 fixture/offline、enforced=false、candidate/pending。
+
+## 当前限制与下一角色输入
+
+- 岗位表来自团队模拟任务，待 C 核对、组长审核。样例不伪造真实审批、设备或内核结果。
+- A 提供实测动作/目录语义、可信对象解析、Capabilities/Bindings/map ABI；当前 compile 明确报不支持。
+- C 提供单 collector 的实际动作、受信启动登记和正常健康检查。恢复和真实安装仍待 A/C 联调。
+- F 显式接入 B 的 Dataset.validate，核对 launch_info、资源相对路径和完整引用；现有 F 未调用 B，见[衔接说明](../数据契约衔接说明.md)。
+- D/E 后续交真实 normal/独立违规和边界数据；不得把这里的 fixture 用于真实阻断或恢复统计。
+- grouped/manual、SQLite、内核执行、完整恢复模型和恢复重绑尚未实现。外部 Schema 校验不能代替 B 的额外格式/跨字段检查。
+- 本机不能创建软链接，链接拒绝用例会明确 skipped，后续在 Linux 补测。包读取对已有链接/重解析点有拒绝逻辑，本批不据跳过项宣称已验证。
+
+未切分支、提交或推送。
+
+## 本轮实际验证结果
+
+- `.venv` Python 3.12.14；`python -m unittest discover -s tests/b -v` 退出码 0：38 项，37 通过、1 软链接用例因本机权限跳过，0 失败/错误。
+- `run_demo.py --out tmp/b-acceptance-20261201` 退出码 0：结构检查 passed，3 条规则；读配置、写采集和日志 allow，修改配置 deny，全部 enforced=false。
+- 独立正常 fixture validation 的记录覆盖率 1.0；训练中的 1 条 unknown 记录被排除，未因它生成采集 read 权限。这不是系统正常业务完成率或实际阻断率。
+- 演示产物在上述 tmp 路径，`policy/provenance.json` 记录本批 9 个模块的 hash 与输入 hash。保留测试行为没有进入解析文件清单。
+- 13 个 Python 文件语法检查、125 处本地文档链接检查及差异空白检查通过；scripts/data 和 .gitignore 的 git diff 为空。
+- 最终状态为离线 candidate，fixture_only=true，业务权限仍待人工审核；Linux/真实业务/恢复未测。
+
+## 业务规格版本 2 的实际验证
+
+- 已先将干净工作树从 7995d45 快进到已获取的 origin/main 1e83453（D/F 更新），再整理本批 B 交付；没有创建提交或推送。
+- `python 02_B_策略引擎/validate_specs.py` 退出 0：5 份规格、12 个授权/观察条目、15 个 E 场景互证通过。业务版本 2、数据 schema 3.1、业务审批 approved；运行和能力未验证。
+- `python -m unittest discover -s tests/b -p test_specs.py -v`：新增 11 项全部通过。
+- `python -m unittest discover -s tests/b -v`：49 项，48 通过、1 项因主机无法创建软链接跳过，0 失败/错误，退出 0。
+- 给 E 的分发包为 artifacts/specifications/GateGuard_给E的权限依据包_v2.zip，含 14 个文件。已检查 ZIP CRC、解压路径并对解压后的规格重新校验，结果 passed。ZIP 为可再生成的分发产物，规范源文件在 schemas/specs/collector-v2/。
+- E 的旧/继承 fd、域内路径别名、raw open 与写权限分离要求见 E_权限依据交接.md；V-02 仍需打开意图映射，B-03/B-04 等仍需实际对象证据。业务 deny 不因后端不支持而改写。
+- 本批没有手工修改 A/C/E/F 程序或旧 raw。正式业务规格不会使旧 fixture 自动获得审批；机器字段和实际运行结果仍分开验收。

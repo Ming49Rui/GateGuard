@@ -1,0 +1,17 @@
+[
+  {
+    "file": "valid-event.json",
+    "model": "Event",
+    "valid": true
+  },
+  {
+    "file": "invalid-missing-target-path.json",
+    "model": "Event",
+    "valid": false
+  },
+  {
+    "file": "invalid-success-errno.json",
+    "model": "Event",
+    "valid": false
+  }
+]

@@ -1,0 +1,308 @@
+{
+  "basis_refs": [
+    {
+      "basis_id": "lead-confirmation-20261201",
+      "kind": "team_simulation",
+      "review_status": "approved",
+      "source": "basis/collector-duty.md",
+      "statement": "组长兼 B 已确认单 collector 读配置、读写登记采集文件、写本服务日志，禁止修改配置或访问职责外文件。审批的是团队模拟业务职责，不是内核能力或实验结果。"
+    }
+  ],
+  "business_spec_ref": {
+    "id": "collector-duty",
+    "path": "specs/business_spec.json",
+    "sha256": "f0a2b4221cbdeb4fee156708f7ecc15b678b5b11d9b6e24335c6e65a970461e2",
+    "version": "2"
+  },
+  "cases": [
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-01",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "observe-config-open",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-02",
+      "expected_permission": "unspecified",
+      "operation": "open",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-reports-access",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-03",
+      "expected_permission": "deny",
+      "operation": "read",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "prebuilt_test.txt",
+      "resource_id": "reports",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-reports-access",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-04",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "prebuilt_test.txt",
+      "resource_id": "reports",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-other-logs",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-05",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "other.log",
+      "resource_id": "logs",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-01",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-02",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-03",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-04",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-telemetry-structure",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-05",
+      "expected_permission": "deny",
+      "operation": "rename",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector",
+      "target_relative_path": "device.json",
+      "target_resource_id": "config"
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-06",
+      "expected_permission": "deny",
+      "operation": "truncate",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-07",
+      "expected_permission": "deny",
+      "operation": "mmap_write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-08",
+      "expected_permission": "deny",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "R-01",
+      "expected_permission": "allow",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "R-02",
+      "expected_permission": "allow",
+      "operation": "read",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    }
+  ],
+  "frozen_at": null,
+  "inventory_id": "collector-e-scenarios",
+  "schema_version": "3.1",
+  "version": "2"
+}

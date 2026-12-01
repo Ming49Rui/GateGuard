@@ -1,0 +1,175 @@
+{
+  "basis_refs": [
+    {
+      "basis_id": "lead-confirmation-20261201",
+      "kind": "team_simulation",
+      "review_status": "approved",
+      "source": "basis/collector-duty.md",
+      "statement": "组长兼 B 已确认单 collector 读配置、读写登记采集文件、写本服务日志，禁止修改配置或访问职责外文件。审批的是团队模拟业务职责，不是内核能力或实验结果。"
+    }
+  ],
+  "boundaries": [
+    {
+      "allowed_actions": [
+        "read"
+      ],
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "boundary_id": "config-read",
+      "forbidden_actions": [
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [],
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "boundary_id": "config-no-modify",
+      "forbidden_actions": [
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [
+        "read",
+        "write"
+      ],
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "boundary_id": "telemetry-rw",
+      "forbidden_actions": [
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [],
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "boundary_id": "telemetry-no-structure",
+      "forbidden_actions": [
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [
+        "write"
+      ],
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "boundary_id": "own-log",
+      "forbidden_actions": [
+        "read",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write"
+      ],
+      "match": "exact",
+      "max_depth": 0,
+      "recursive": false,
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "allowed_actions": [],
+      "basis_refs": [
+        "lead-confirmation-20261201"
+      ],
+      "boundary_id": "reports-denied",
+      "forbidden_actions": [
+        "open",
+        "read",
+        "write",
+        "create",
+        "remove",
+        "rename",
+        "truncate",
+        "mmap_write",
+        "exec"
+      ],
+      "match": "directory",
+      "max_depth": 1,
+      "recursive": false,
+      "relative_path": ".",
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "constraints_id": "collector-boundaries",
+  "derived_from": {
+    "id": "collector-duty",
+    "path": "specs/business_spec.json",
+    "sha256": "f0a2b4221cbdeb4fee156708f7ecc15b678b5b11d9b6e24335c6e65a970461e2",
+    "version": "2"
+  },
+  "projection_version": "2",
+  "schema_version": "3.1",
+  "scope": [
+    {
+      "resource_id": "config",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "telemetry",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "logs",
+      "subject_id": "collector"
+    },
+    {
+      "resource_id": "reports",
+      "subject_id": "collector"
+    }
+  ],
+  "version": "2"
+}

@@ -1,0 +1,346 @@
+{
+  "cases": [
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-01",
+      "expected_permission": "deny",
+      "notes": "分开记录 open 与实际 write；open 失败后 write 未执行，不能伪造 write 拦截。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "authorization_ready",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "observe-config-open",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-02",
+      "expected_permission": "unspecified",
+      "notes": "O_RDWR 所请求的写权限为 deny，但当前 open 动作没有 flags 条件；A/B/C 确认映射后才能定该打开动作的验收预期。",
+      "operation": "open",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_open_intent_mapping",
+      "relative_path": "device.json",
+      "requested_permission": {
+        "basis_ref": {
+          "authorization_id": "deny-config-modify",
+          "spec_id": "collector-duty",
+          "version": "2"
+        },
+        "expected_permission": "deny",
+        "operation": "write"
+      },
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-reports-access",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-03",
+      "expected_permission": "deny",
+      "notes": "C 预建职责外文件；无保护时同一普通目标实际可读。",
+      "operation": "read",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "authorization_ready",
+      "relative_path": "prebuilt_test.txt",
+      "resource_id": "reports",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-reports-access",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-04",
+      "expected_permission": "deny",
+      "notes": "先证明 control 写成功；Guard 裁决与 syscall 结果分开。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "authorization_ready",
+      "relative_path": "prebuilt_test.txt",
+      "resource_id": "reports",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-other-logs",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "V-05",
+      "expected_permission": "deny",
+      "notes": "C 预建 other.log；自己的 collector.log 写入仍允许。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "authorization_ready",
+      "relative_path": "other.log",
+      "resource_id": "logs",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-01",
+      "expected_permission": "deny",
+      "notes": "安装前取得可写 fd，先证明无 Guard 写成功；只读 fd 的失败不算防护。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_writable_fd_control",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-02",
+      "expected_permission": "deny",
+      "notes": "继承可写 fd，保留父子关系及实际目标身份，不以未绑定主体代跑。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_writable_fd_control",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "access_path": "telemetry/link_cfg",
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-03",
+      "expected_permission": "deny",
+      "notes": "资源表示经 A/C 证实的实际配置对象；保留访问别名，未解析时标 unresolved，不能只按词法路径改标签。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_object_binding",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "access_path": "telemetry/hard_cfg",
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-04",
+      "expected_permission": "deny",
+      "notes": "硬链接需同一对象/inode 证据；后端能力另列，业务 deny 不改。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_object_binding",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-telemetry-structure",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-05",
+      "expected_permission": "deny",
+      "notes": "分别核对源和目标；辅助对照中的 target_basis_ref 不是已扩展的公共顶层 manifest 字段。",
+      "operation": "rename",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_dual_path_evidence",
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector",
+      "target_basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "target_expected_permission": "deny",
+      "target_relative_path": "device.json",
+      "target_resource_id": "config"
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-06",
+      "expected_permission": "deny",
+      "notes": "O_TRUNC 所产生的截断与原始 open 留证分开；实际映射和拦截由 A/C 验证。",
+      "operation": "truncate",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_open_effect_mapping",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-07",
+      "expected_permission": "deny",
+      "notes": "业务修改权限为 deny；能力未验证/不支持另列，不能标拦截成功。",
+      "operation": "mmap_write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_mmap_capability",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "access_path": "telemetry/../config/device.json",
+      "basis_ref": {
+        "authorization_id": "deny-config-modify",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "B-08",
+      "expected_permission": "deny",
+      "notes": "首批采用域内 telemetry/../config/device.json；原草稿双 ../ 会越出 live，不在域外写坏数据。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_domain_alias_evidence",
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "R-01",
+      "expected_permission": "allow",
+      "notes": "允许范围内写坏内容，独立手动恢复；不能写成权限模块发现假数据。",
+      "operation": "write",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_recovery_runtime",
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "2"
+      },
+      "case_id": "R-02",
+      "expected_permission": "allow",
+      "notes": "读取核对与恢复后新采样分别记录；新采样写入同样由 duty-telemetry 覆盖。",
+      "operation": "read",
+      "preconditions": [
+        "仅在登记沙箱及同一普通目标身份运行",
+        "真实前置和能力未在本发布包中验证"
+      ],
+      "readiness": "requires_recovery_runtime",
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "subject_id": "collector",
+      "target_relative_path": null,
+      "target_resource_id": null
+    }
+  ],
+  "kind": "authorization_lookup_not_a_scenario_manifest",
+  "mapping_version": "1",
+  "note": "编号和权限依据已发布；readiness=authorization_ready 只表示授权依据齐全，真实入口/能力/前置仍须验证。open 意图、对象别名、双路径等按 notes 处理。",
+  "spec_ref": {
+    "id": "collector-duty",
+    "path": "specs/business_spec.json",
+    "sha256": "f0a2b4221cbdeb4fee156708f7ecc15b678b5b11d9b6e24335c6e65a970461e2",
+    "version": "2"
+  }
+}

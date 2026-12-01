@@ -1,9 +1,16 @@
 # 数据质检、规范化与划分（任务 F）
 
-本工具初稿基线：历史数据格式 3.0。当前正式数据 schema 为 3.1，本页其余内容记录旧工具行为，不是正式准入承诺。
+契约基线：[08_接口与数据契约](../GateGuard_Agent提示词/08_接口与数据契约.md)（文档 3.2，数据 schema **3.1**）；
+业务依据见 11，数据交接见 12，B 的正式模型与字段限制见 [data-contract](data-contract.md)。
 
-2026-11-30 文档核对：代码尚未迁移，本轮未重新运行其测试。后续 B/F 接入步骤和字段差异见[数据契约衔接说明](数据契约衔接说明.md)；新首版范围见[首版清单](首版范围与后续扩展.md)。
-状态：**初版，只在自造 fixture 上验证过**；真实 run 包与 B 的 schema 实现尚未接入。
+状态：`scripts/data` 已按 3.1 实现（`de4dfb5` 起，工具 0.2.0），并在本地对自造
+dataset 跑通了 B 的 `Dataset.validate`（structure/references/checksums/split
+isolation/provenance 全部通过）。F 的业务质检与 B 的结构校验并列写进报告，
+互不替代；B 不可导入时记 `SCHEMA_VALIDATOR_NOT_AVAILABLE`，不冒充通过。
+
+已知与 B 正式样例的差异已按对接提案对齐：`TargetSpec.launch_info`、
+`root_relative_path`（相对 live 根）、规格完整引用、validation 只放 normal。
+仍未接入：真实 run 包、C 的 `recovery_report.json`；这两项照旧记 `not_checked`。
 
 ## 1 范围与所有权
 
@@ -19,7 +26,7 @@
 
 | 工具 | 作用 | 契约位置 |
 |---|---|---|
-| `validate.py` | run 包 / dataset 包质检 + `--gate` 九项 G1 准入 | 08 §3/§9、12 §7 |
+| `validate.py` | run 包 / dataset 包质检 + `--gate` 九项小批数据准入 | 08 §3/§9、12 §7 |
 | `normalize.py` | 生成 `normalized/<run_id>/events.jsonl`（NormalizedEvent） | 08 §9.4、12 §6 |
 | `split.py` | 连通分组 → 划分 → dataset/视图/quality/checksums | 08 §9.5、12 §6.1 |
 | `summarize.py` | 指标（阻断、硬约束、误拒、额外授权、恢复损失） | 介绍书 §7.5、12 §6.2 |
@@ -33,8 +40,10 @@
 - **引用**：`spec_refs` 五个键齐备（`evaluation_inventory` 可 null），每条引用
   `{id, version, path, sha256}` 都要能在包内解析且 hash 一致。
 - **事件**：字段/枚举/`ts`/`monotonic_ns`/`clock_id`；`rename` 必须有 `target_path`，
-  单路径动作 `target_*` 必须为 null；`success` 不能带非零 errno；路径必须在
-  `live/{config,telemetry,reports,logs}` 内。
+  单路径动作 `target_*` 必须为 null；`success` 不能带非零 errno。
+  路径落在 `live/{config,telemetry,reports,logs}` 之外时只记 **warning**
+  （`PATH_OUTSIDE_SCOPE`）：职责外访问本身可能是测试证据，不能当坏数据删掉；
+  派生记录标 `unresolved` + `SCOPE_OUTSIDE`，不进入学习准入（12 §6.6）。
 - **操作真值**：`operations[].expected_permission ∈ {allow,deny,unspecified}`；
   allow/deny 必须有 `basis_ref` 且 `authorization_id` 能在 BusinessSpec 中找到；
   `unspecified` 不许编造依据。
@@ -75,7 +84,9 @@
 
 学习端必须拒绝 `view_kind` 不匹配的视图；评测预期不进入学习字段。
 
-## 7 G1 准入九项（12 §7）
+## 7 小批数据准入九项（12 §7）
+
+对应 3.2 的四阶段：本清单是**阶段 2（采集与限权）**的放行条件；旧 G0—G4 名称只作历史对应。
 
 `validate.py --gate` 把九项做成一张表，任何 error 都不准入：
 
@@ -126,7 +137,7 @@ python scripts/data/validate.py --run data/raw/normal/<run_id>
 python scripts/data/split.py --raw data/raw --out data/processed/power-v1 `
     --dataset-id power-v1 --test-family fam-b --validation-family fam-c --development-family fam-d
 
-# 复查 / G1 准入 / 指标
+# 复查 / 小批数据准入 / 指标
 python scripts/data/validate.py --dataset data/processed/power-v1
 python scripts/data/validate.py --gate data/processed/power-v1
 python scripts/data/summarize.py --dataset data/processed/power-v1 --markdown artifacts/metrics.md

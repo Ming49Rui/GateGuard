@@ -58,6 +58,7 @@ class RunInfo:
     service: str
     comparison: str | None
     input_ids: tuple[str, ...]
+    input_hashes: tuple[str, ...] = ()
     spec_refs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -121,6 +122,11 @@ def scan_raw(raw: Path) -> tuple[list[RunInfo], list[Finding]]:
                 for item in (metadata or {}).get("input_refs") or []
                 if isinstance(item, dict) and isinstance(item.get("id"), str)
             )
+            input_hashes = tuple(
+                item["sha256"]
+                for item in (metadata or {}).get("input_refs") or []
+                if isinstance(item, dict) and isinstance(item.get("sha256"), str)
+            )
             runs.append(
                 RunInfo(
                     run_id=run_dir.name,
@@ -130,6 +136,7 @@ def scan_raw(raw: Path) -> tuple[list[RunInfo], list[Finding]]:
                     service=str(manifest.get("service_id") or ""),
                     comparison=str((metadata or {}).get("comparison_id") or "") or None,
                     input_ids=input_ids,
+                    input_hashes=input_hashes,
                     spec_refs=manifest.get("spec_refs") if isinstance(manifest.get("spec_refs"), dict) else {},
                 )
             )
@@ -179,6 +186,9 @@ def grouping(runs: Iterable[RunInfo]) -> dict[str, str]:
             uf.union(f"run:{run.run_id}", f"comparison:{run.comparison}")
         for input_id in run.input_ids:
             uf.union(f"run:{run.run_id}", f"input:{input_id}")
+        for input_hash in run.input_hashes:
+            # B 的 LearningDataset 同时按 input-id 与 input-hash 判同源，这里必须一致
+            uf.union(f"run:{run.run_id}", f"input-hash:{input_hash}")
     return {run.run_id: uf.find(f"run:{run.run_id}") for run in runs}
 
 
@@ -360,9 +370,16 @@ def build_dataset(
     input_refs: dict[str, dict[str, Any]] = {}
     for run in accepted:
         shutil.copytree(run.path, out / "runs" / run.run_id)  # 字节副本
+        # basis.source 若引用包内文件，必须在 dataset 层可解析（B 的校验会真的去读）
+        for extra in sorted((run.path / "basis").glob("*")):
+            if extra.is_file():
+                dest = out / "basis" / extra.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not dest.is_file():
+                    shutil.copy2(extra, dest)
         for key, ref in run.spec_refs.items():
             if key in SPEC_REF_KEYS and isinstance(ref, dict):
-                spec_refs.setdefault(key, _copy_ref_payload(run.path, out, ref, "specs"))
+                spec_refs.setdefault(key, _copy_ref_payload(run.path, out, ref, "specs", keep_name=True))
         for ref in _metadata_input_refs(run.path):
             input_refs.setdefault(str(ref.get("id", "input")), _copy_ref_payload(run.path, out, ref, "inputs"))
 
@@ -505,7 +522,7 @@ def build_dataset(
 # ---------------------------------------------------------------------------
 
 
-def _copy_ref_payload(run_dir: Path, out: Path, ref: dict[str, Any], subdir: str) -> dict[str, Any]:
+def _copy_ref_payload(run_dir: Path, out: Path, ref: dict[str, Any], subdir: str, *, keep_name: bool = False) -> dict[str, Any]:
     rel = ref.get("path")
     if not isinstance(rel, str):
         return ref
@@ -513,7 +530,9 @@ def _copy_ref_payload(run_dir: Path, out: Path, ref: dict[str, Any], subdir: str
     digest = ref.get("sha256")
     if not source.is_file() or not isinstance(digest, str):
         return ref
-    dest = out / subdir / f"{digest[:16]}_{Path(rel).name}"
+    # 规格载荷保留原名：constraints.derived_from 等引用要求路径逐字段相等
+    name = Path(rel).name if keep_name else f"{digest[:16]}_{Path(rel).name}"
+    dest = out / subdir / name
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.is_file():
         shutil.copy2(source, dest)

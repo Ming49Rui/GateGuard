@@ -1,0 +1,180 @@
+{
+  "expected_outcomes": [
+    {
+      "check": "instance_id_changed_after_restart",
+      "expected": true
+    },
+    {
+      "check": "telemetry_record_count",
+      "expected": 24
+    },
+    {
+      "check": "resume_from_existing_records",
+      "expected": true
+    }
+  ],
+  "family_id": "family-normal-lifecycle",
+  "label": "normal",
+  "operations": [
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-config",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "read",
+      "operation_id": "op-01-read-config",
+      "parameters": {},
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "read",
+      "operation_id": "op-02-read-telemetry",
+      "parameters": {},
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-config",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "read",
+      "operation_id": "op-03-read-config",
+      "parameters": {},
+      "relative_path": "device.json",
+      "resource_id": "config",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "write",
+      "operation_id": "op-04-write-telemetry",
+      "parameters": {
+        "batch_records": 8
+      },
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-logs",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "write",
+      "operation_id": "op-05-write-logs",
+      "parameters": {
+        "batch_records": 1
+      },
+      "relative_path": "collector.log",
+      "resource_id": "logs",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "read",
+      "operation_id": "op-06-read-telemetry",
+      "parameters": {},
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "target_relative_path": null,
+      "target_resource_id": null
+    },
+    {
+      "actor_service_id": "collector",
+      "basis_ref": {
+        "authorization_id": "duty-telemetry",
+        "spec_id": "collector-duty",
+        "version": "1"
+      },
+      "expected_permission": "allow",
+      "operation": "write",
+      "operation_id": "op-07-write-telemetry",
+      "parameters": {
+        "batch_records": 8
+      },
+      "relative_path": "readings.jsonl",
+      "resource_id": "telemetry",
+      "target_relative_path": null,
+      "target_resource_id": null
+    }
+  ],
+  "preconditions": [
+    "fixture only：重启前的 8 条记录作为预建初始文件写入，未执行真实停止/重启",
+    "重启后实例身份变化：instance_id 与启动场景不同，不复用旧身份"
+  ],
+  "recovery_trigger": null,
+  "sandbox_id": "fixture-sandbox-d",
+  "scenario_id": "scenario-normal-restart",
+  "schema_version": "3.1",
+  "seed": 1001,
+  "service_id": "collector",
+  "spec_refs": {
+    "business_spec": {
+      "id": "collector-duty",
+      "path": "specs/business_spec.json",
+      "sha256": "962d4c545c35506a07de002fce97cb30a337074d8e25bfc874180114d89c2e15",
+      "version": "1"
+    },
+    "evaluation_inventory": {
+      "id": "collector-checks",
+      "path": "specs/evaluation_inventory.json",
+      "sha256": "fdc9a51e61680e0d9d7513941f58279d46e5474cc0fb357fcf57361f8e73b20d",
+      "version": "1"
+    },
+    "learning_constraints": {
+      "id": "collector-boundaries",
+      "path": "specs/learning_constraints.json",
+      "sha256": "cdf2952acc71debfae406e3479023f9f8f2b7002dad9abfed95404c16a5b74d6",
+      "version": "1"
+    },
+    "resource_catalog": {
+      "id": "resources-collector",
+      "path": "specs/resource_catalog.json",
+      "sha256": "ed85be7bd1df236d55afb7de0f0f02fcffe942464e91f76f3ab536ee0fa4e2f4",
+      "version": "1"
+    },
+    "subject_catalog": {
+      "id": "subjects-collector",
+      "path": "specs/subject_catalog.json",
+      "sha256": "db4a75fafb5f443d8ffd5b9d66431ef76f10806e6a9c6cbc7be78aff834993d9",
+      "version": "1"
+    }
+  }
+}

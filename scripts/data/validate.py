@@ -126,6 +126,7 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
     clock_ids: set[Any] = set()
     event_run_ids: set[Any] = set()
     event_services: set[Any] = set()
+    outside = 0
     for lineno, ev in iter_jsonl(run_dir / "events.jsonl", rep, "events.jsonl"):
         loc = f"events.jsonl:{lineno}"
         events.append(ev)
@@ -156,7 +157,13 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
             rep.warn("EVIDENCE_NOT_REAL", f"{loc}.evidence_kind", "主机访问证据应为 real")
         problem = partition_problem(ev.get("path"))
         if problem:
-            rep.error("PATH_OUTSIDE_PARTITIONS", f"{loc}.path", problem)
+            # 12 §6.6：职责外访问本身可能是测试证据，不能仅因越界路径就判为坏数据
+            rep.warn(
+                "PATH_OUTSIDE_SCOPE",
+                f"{loc}.path",
+                f"{problem}；作为职责外访问证据保留，规范化标 unresolved/SCOPE_OUTSIDE，不进学习准入",
+            )
+            outside += 1
         if ev.get("run_id") is not None:
             event_run_ids.add(ev.get("run_id"))
         if ev.get("service_id") is not None:
@@ -168,6 +175,12 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
         rep.error("RUN_ID_DIR_MISMATCH", "events.jsonl", f"事件 run_id 与目录名 {run_dir.name} 不一致")
     if len(clock_ids) > 1:
         rep.warn("CLOCK_ID_MIXED", "events.jsonl", f"混用多个 clock_id：{sorted(map(str, clock_ids))}")
+    if outside:
+        rep.info(
+            "SCOPE_OUTSIDE_EVIDENCE",
+            "events.jsonl",
+            f"{outside} 条事件位于保护分区外：作为职责外访问证据保留，规范化标 unresolved，不进入学习准入",
+        )
     rep.check(
         "events",
         "passed" if events and not rep.has_code(("FIELD_", "EVENT_ID_DUP", "TS_INVALID", "ENUM_INVALID")) else "failed",
@@ -307,8 +320,8 @@ def validate_run(run_dir: Path, report: Report | None = None) -> Report:
 
     # --- 9 未接入项 -----------------------------------------------------
     rep.unverified_item(
-        "SCHEMA_VALIDATOR_NOT_WIRED",
-        "B 的 schema 3.1 实现（Dataset.validate）尚未发布；本报告是 F 的业务语义检查，不等价于结构校验",
+        "SCHEMA_CHECK_AT_DATASET_LEVEL",
+        "单包报告只做 F 的业务语义检查；结构/引用校验由 B 的 Dataset.validate 在 dataset 级执行",
         owner="B",
     )
     if specs.get("business_spec") is not None and not _spec_approved(specs.get("business_spec")):
@@ -605,12 +618,54 @@ def validate_dataset(dataset_dir: Path, report: Report | None = None, deep: bool
     _check_quality_report(rep, quality)
     _check_normalized(rep, dataset_dir, run_refs)
 
-    rep.unverified_item(
-        "SCHEMA_VALIDATOR_NOT_WIRED",
-        "B 的 Dataset.validate 尚未发布；本报告为 F 的业务语义检查",
-        owner="B",
-    )
+    # --- B 的正式结构校验（可选接入，不替代 F 的业务质检） ----------------
+    b_report = _b_dataset_validate(dataset_dir)
+    rep.external["dataset_validate"] = b_report
+    status = b_report.get("status")
+    if status == "passed":
+        rep.check(
+            "schema_validation",
+            "passed",
+            "B Dataset.validate: " + ", ".join(b_report.get("checks") or []),
+        )
+        for item in b_report.get("unchecked_items") or []:
+            rep.unverified_item("B_UNCHECKED", str(item), owner="B")
+    elif status == "failed":
+        for err in b_report.get("errors") or []:
+            location = (err.get("context") or {}).get("location", "")
+            rep.error(
+                "SCHEMA_VALIDATION_FAILED",
+                str(location),
+                f"{err.get('code')}: {err.get('message')}",
+            )
+        rep.check("schema_validation", "failed", "B Dataset.validate 未通过")
+    else:
+        rep.check("schema_validation", "not_checked", str(b_report.get("error", "模块不可导入")))
+        rep.unverified_item(
+            "SCHEMA_VALIDATOR_NOT_AVAILABLE",
+            f"B 的 Dataset.validate 不可用：{b_report.get('error')}",
+            owner="B",
+        )
     return rep
+
+
+def _b_dataset_validate(dataset_dir: Path) -> dict[str, Any]:
+    """调用 B 的 `gateguard.contracts.Dataset.validate`；不可用或异常时如实记录。"""
+    root = Path(__file__).resolve().parents[2]
+    src = root / "src"
+    try:
+        if str(src) not in sys.path:
+            sys.path.insert(0, str(src))
+        from gateguard.contracts import Dataset  # type: ignore
+    except Exception as exc:  # noqa: BLE001 - 任何导入问题都要可见
+        return {"status": "not_available", "error": f"{type(exc).__name__}: {exc}"}
+    try:
+        report = Dataset.validate(dataset_dir)
+        payload = report.to_dict() if hasattr(report, "to_dict") else dict(report)
+        payload.setdefault("status", "unknown")
+        return payload
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "failed", "errors": [{"code": "EXCEPTION", "message": f"{type(exc).__name__}: {exc}"}]}
 
 
 def _check_local_ref(rep: Report, ref: Any, root: Path, locator: str) -> None:
@@ -774,7 +829,7 @@ GATE_ITEMS: tuple[tuple[str, str], ...] = (
 )
 
 _GATE_CODES = {
-    "structure_version": {"SCHEMA_VERSION_UNSUPPORTED", "FIELD_MISSING", "ENUM_INVALID", "TYPE_INVALID", "RUN_PACKAGE_INVALID", "METADATA_"},
+    "structure_version": {"SCHEMA_VERSION_UNSUPPORTED", "FIELD_MISSING", "ENUM_INVALID", "TYPE_INVALID", "RUN_PACKAGE_INVALID", "METADATA_", "SCHEMA_VALIDATION_FAILED"},
     "integrity": {"CHECKSUM_MISMATCH", "CHECKSUM_NOT_COVERED", "CHECKSUM_ENTRY_MISSING_FILE", "SPEC_REF_HASH_MISMATCH", "SPEC_REF_FILE_MISSING"},
     "subject_resource": {"SPEC_REF_MISSING", "RESOURCE_UNKNOWN", "RELATIVE_PATH_INVALID", "RELATIVE_PATH_CROSS_ROOT", "METADATA_TARGET_INVALID"},
     "operation_semantics": {"TARGET_PATH_MISSING", "TARGET_PATH_UNEXPECTED", "RESULT_ERRNO_CONFLICT", "OUTCOME_DUP", "OUTCOME_EMPTY", "OUTCOME_FIELD_MISSING"},
@@ -807,7 +862,7 @@ def gate(dataset_dir: Path, deep: bool = True) -> Report:
 
     # 未接入项只降级它真正影响的那一项，不整体降级
     downgrade = {
-        "structure_version": {"SCHEMA_VALIDATOR_NOT_WIRED"},
+        "structure_version": {"SCHEMA_VALIDATOR_NOT_AVAILABLE"},
         "authorization_truth": {"BUSINESS_SPEC_NOT_APPROVED"},
         "recovery": {"RECOVERY_REPORT_ABSENT"},
     }
