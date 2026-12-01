@@ -395,6 +395,8 @@ class Report:
     contract_gaps: list[dict[str, str]] = field(default_factory=list)
     unverified: list[dict[str, str]] = field(default_factory=list)
     checks: list[dict[str, str]] = field(default_factory=list)
+    #: 外部校验器（B 的 Dataset.validate）的原始结论，独立于 F 的业务质检
+    external: dict[str, Any] = field(default_factory=dict)
 
     def add(self, code: str, severity: str, locator: str, message: str) -> None:
         self.findings.append(Finding(code, severity, locator, message))
@@ -465,6 +467,7 @@ class Report:
             "findings": [f.to_dict() for f in self.findings],
             "contract_gaps": self.contract_gaps,
             "unverified": self.unverified,
+            "external": self.external,
         }
 
 
