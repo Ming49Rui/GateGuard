@@ -41,4 +41,4 @@ passed 只表示本工具所列结构/一致性检查通过。它不证明现场
 
 ## 尚未完成的能力
 
-内核 Capabilities/Bindings/PolicyBundle 的具体布局、Incident/Snapshot/RecoveryReport 的完整校验、目录规则和 SQLite 不在这批交付中。恢复数据当前仅检查已有文件事实结构，不验收恢复结果。不支持的调用不会返回安装或恢复成功。
+2026-12-01 后续已补齐 Capabilities/Bindings/PolicyBundle 的数据字段与模型校验、Bundle checksum 及 fixture，见 [B-install-1 交付](B_编译安装接口_v1.md)。三者是带 contract_version 的独立交换记录，没有改写旧 raw 或全局数据 schema 版本。完整内核 map 布局、真实 compile/install、Incident/Snapshot/RecoveryReport 的完整校验、目录规则和 SQLite 尚未完成。恢复数据当前仅检查已有文件事实结构，不验收恢复结果。不支持的调用不会返回安装或恢复成功。

@@ -11,6 +11,8 @@
 | `Policy.validate_replay(profile, dataset_dir, split)` | 只回放正常 train/validation，返回 ValidationReport |
 | `Policy.compile(profile, capabilities, bindings)` | 明确返回 CAPABILITY_UNSUPPORTED，等待 A/B 的真实 ABI/绑定联调 |
 
+2026-12-01 补充：`Capabilities`、`Bindings`、`PolicyBundle` 的 `B-install-1` 字段、模型、checksum 和 fixture 已交付，见 [B → A/C 编译安装接口](B_编译安装接口_v1.md)。`gateguard.contracts.install` 提供规范化 checksum 和引用数据的一致性检查；不加载 BPF，不替代 compile/install。A v1.1 的“一次 outer 引用四张不同内层表”仍需修正，完整内核 ABI 未验收。
+
 judge 保留 08 的调用形式，首批增加接受已定义的 NormalizedEvent 派生记录。原始 Event 没有可信逻辑相对路径时返回 unsupported/NORMALIZATION_REQUIRED，不凭绝对路径猜测授权。其他主体/资源、未支持动作和未解析对象也返回 unsupported；在声明范围内无匹配规则才返回 deny。三者不能混算阻断率。
 
 LearnResult 包含 profile_path、report_path、provenance_path、input_hashes、status。RuleExplanation/ValidationReport/各模型提供 `to_dict()`。回放 coverage 以规范化记录为单位，零分母为 null；它不是独立操作阻断率或真实业务完成率。
