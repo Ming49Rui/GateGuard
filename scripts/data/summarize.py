@@ -246,13 +246,49 @@ def _count_by(actions: list[Action], key) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def extra_authorization(actions: Iterable[Action], business_spec: dict[str, Any] | None) -> dict[str, Any]:
-    """额外授权率：有限清单中职责禁止但实际获允许的对数 / 该清单中可评估的对数。"""
-    if business_spec is None:
-        return {"status": "not_checked", "value": None, "note": "BusinessSpec 未交付，无法固定职责禁止清单", "owner": "B"}
-    deny_pairs = [item for item in spec_items(business_spec, "business_spec") if item.get("expected_permission") == "deny"]
+def extra_authorization(
+    actions: Iterable[Action],
+    business_spec: dict[str, Any] | None,
+    inventory: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """额外授权率：有限清单中职责禁止但实际获允许的对数 / 该清单中可评估的对数。
+
+    有限清单优先取 EvaluationInventory 的 deny 用例（08 §9.1：它才是独立的
+    有限资源—动作清单）；没有 inventory 时退回 BusinessSpec 的 deny 授权。
+    """
+    if business_spec is None and inventory is None:
+        return {"status": "not_checked", "value": None, "note": "既无 BusinessSpec 也无 EvaluationInventory", "owner": "B"}
+
+    deny_pairs: list[dict[str, Any]] = []
+    source = "EvaluationInventory"
+    for case in ((inventory or {}).get("cases") or []):
+        if not isinstance(case, dict) or case.get("expected_permission") != "deny":
+            continue
+        deny_pairs.append(
+            {
+                "authorization_id": case.get("case_id"),
+                "subject_id": case.get("subject_id"),
+                "resource_id": case.get("resource_id"),
+                "relative_path": case.get("relative_path"),
+                "match": "exact",
+                "recursive": False,
+                "max_depth": 0,
+                "actions": [case.get("operation")],
+            }
+        )
+    if not deny_pairs and business_spec is not None:
+        source = "BusinessSpec"
+        deny_pairs = [
+            item for item in spec_items(business_spec, "business_spec") if item.get("expected_permission") == "deny"
+        ]
     if not deny_pairs:
-        return {"status": "na", "value": None, "numerator": 0, "denominator": 0, "note": "BusinessSpec 中没有 deny 条目"}
+        return {
+            "status": "na",
+            "value": None,
+            "numerator": 0,
+            "denominator": 0,
+            "note": "有限清单中没有 deny 条目，无法评估额外授权",
+        }
     actions = list(actions)
     evaluable = 0
     allowed = 0
@@ -270,7 +306,8 @@ def extra_authorization(actions: Iterable[Action], business_spec: dict[str, Any]
         "value": round(allowed / evaluable, 4) if evaluable else None,
         "numerator": allowed,
         "denominator": evaluable,
-        "note": "可评估对数=数据集实际覆盖到的 deny 授权；未覆盖项不进分母",
+        "note": f"可评估对数=数据集实际覆盖到的 deny 条目（来源 {source}）；未覆盖项不进分母",
+        "source": source,
         "details": details,
     }
 
@@ -372,10 +409,21 @@ def _load_business_spec(dataset_dir: Path) -> dict[str, Any] | None:
     return None
 
 
+def _load_inventory(dataset_dir: Path) -> dict[str, Any] | None:
+    """EvaluationInventory 是独立的有限资源—动作清单（08 §9.1）。"""
+    view = _read_json(dataset_dir / "evaluation-view.json") or {}
+    ref = view.get("inventory_ref")
+    if isinstance(ref, dict) and isinstance(ref.get("path"), str):
+        return _read_json(dataset_dir / ref["path"])
+    return None
+
+
 def build_report(dataset_dir: Path) -> dict[str, Any]:
     actions, notes, dataset = collect_actions(dataset_dir)
     metrics = compute_metrics(actions)
-    metrics["extra_authorization_rate"] = extra_authorization(actions, _load_business_spec(dataset_dir))
+    metrics["extra_authorization_rate"] = extra_authorization(
+        actions, _load_business_spec(dataset_dir), _load_inventory(dataset_dir)
+    )
     metrics["recovery"] = recovery_metrics(dataset_dir, dataset)
     metrics["audit_integrity"] = integrity_metrics(dataset_dir, dataset)
     return {

@@ -209,7 +209,7 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(1.0, metrics["block_rate"]["value"])
         self.assertEqual(0.0, metrics["hard_constraint_violation"]["value"], "硬约束违反必须为 0")
         self.assertEqual(0.0, metrics["false_deny_rate"]["value"])
-        self.assertEqual(2, metrics["extra_authorization_rate"]["denominator"], "auth-03 + auth-10")
+        self.assertEqual(1, metrics["extra_authorization_rate"]["denominator"], "EvaluationInventory 的 deny 用例")
         self.assertEqual(0.0, metrics["extra_authorization_rate"]["value"])
         self.assertEqual("not_checked", metrics["recovery"]["status"])
 
