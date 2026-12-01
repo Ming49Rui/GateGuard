@@ -65,6 +65,8 @@ PYTHONPATH=src python3 -m gateguard.cli scenario run \
 - 15 条 manifest 结构+语义校验通过；`spec_refs` 5 个 sha256 与发布包逐字一致。
 - 每条 run 包 `sha256sum -c checksums.sha256` 全部通过；F 的 `validate.py` 对 15 包退出码均为 0（附 `EVIDENCE_NOT_REAL` 警告，属预期）。
 - `metadata.json` 的 `collector_role=E`、`comparison_id=cmp-<opid>`、`sandbox_id` 均正确写入。
+- 15 个包已打包 `E-runs-20261201.tar.gz` + 独立 `.sha256` 交 F（解压为 `<label>/<run_id>/`）。
+- 能力列改引 A 的真实记录 `evidence/joint-run/capabilities.json`（`cap:joint-20261201-231820`、`evidence_kind=real`、Ubuntu 7.0.0-43）。
 - 预建文件核对：14/15 条目标路径在沙箱中存在；**`logs/other.log` 缺失**（V-05）。
 
 **未检查（不得声称）**
@@ -96,7 +98,8 @@ C 的 fixture driver 只实现 5 种分支，导致 15 条里大部分"成功"�
 2. 补 `write + config`、`write + reports` 分支；`rename`/`truncate`/`mmap_write` 若要模拟，须先与 A 的能力声明对齐。
 3. `_facts()` 覆盖本 manifest 涉及的全部路径。
 4. `setup_live_tree.sh` 预建空的 `logs/other.log`。
-5. 接通 `--mode enforcing`（B 的 `Policy.compile` 与 A 的 `Guard.install` 均已就位）。
+5. 接通 `--mode enforcing`：B 的 `Policy.compile` 与 A 的 `Guard.install` 均已就位，A 的 `scripts/run_joint.py` 已用真实 Collector 跑通"登记→能力→绑定→已批 Profile→编译→安装→采集→四类裁决 7/7"，可直接参考其调用顺序。
+6. `metadata.json` 的 `mode` 现硬编码 `learning`，enforcing 包应写 `enforcing`（按 `--mode` 映射）。
 
 **给 A**
 

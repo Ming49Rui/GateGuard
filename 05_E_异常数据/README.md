@@ -173,7 +173,7 @@ PYTHONPATH=src python -m gateguard.cli scenario run \
 
 装配脚本对每个 ref 按**原始字节**核 sha256，而 Windows 检出的 `schemas/specs/collector-v2/specs/*.json` 是 CRLF，会报 `sha256 mismatch`（按 LF 归一化后与记录一致）。因此装配必须在 Linux（LF）工作区执行。E 不擅自改 `schemas/` 或仓库根配置。
 
-**当前进度（2026-12-01）**：E0 的 B 侧依据已齐（正式 BusinessSpec 已发布并审批）；E1 安全边界、E2 设计稿与 **15 条 manifest 文件**均已完成并逐个通过 `ScenarioManifest` 结构+语义校验 —— Windows 离线部分全部交付。C 的入口已存在但仅 fixture（见上），真实 run 仍需 **A 的真实 collector/cgroup/guard 与逐动作能力实测**、**C 的登记沙箱与真实 TargetSpec**。**注意 E2 不依赖 C 的入口**：写 manifest 只需 B 的 Schema 与正式依据，入口是执行前置而非编写前置。**没有工具就先交场景和 fixture，绝不伪造 run。**
+**当前进度（2026-12-01 23:30）**：E0 依据、E1 安全边界、E2 设计稿与 **15 条 manifest** 全部完成；15 个 **control 联调包**已在真实工具链下跑出（`evidence_kind=fixture`，checksums 全过，F 质检全过），已打包交 F。能力列改引 A 的真实记录 `evidence/joint-run/capabilities.json`（`cap:joint-20261201-231820`，`evidence_kind=real`）。A 已用 `scripts/run_joint.py` 打通"登记→能力→绑定→已批 Profile→B compile→install→真实采集→四类裁决 7/7"；B 已交 `recovery-v1` 恢复模型；C 的 `scenario run` 仍是 fixture driver（`write+logs` 硬编码、`write+config/reports` 未实现、enforcing 仍 `PRECONDITION_FAILED`）。**因此真实 control/enforcing 对照与 E5 恢复都尚未开始**：E2 不依赖 C 的入口，但 E3 起必须等 C 把真实 Collector 接进 `scenario run`。**没有工具就先交场景和 fixture，绝不伪造 run。**
 
 ### 7.1 写 manifest 前先看：F 工具已能自动拒绝的错误
 
