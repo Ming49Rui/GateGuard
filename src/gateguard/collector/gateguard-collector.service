@@ -1,0 +1,37 @@
+# GateGuard Collector（常驻采集）
+#
+# 安装：sudo cp gateguard-collector.service /etc/systemd/system/
+#       sudo systemctl daemon-reload
+#       sudo systemctl enable --now gateguard-collector
+#
+# 注意：目标 cgroup 的 kernfs id 是运行时值，重启后会变。
+# 生产应把 CGROUP_ID 改成由 C 的登记流程动态注入（见 docs/notes/A-答复C-联动四问.md）。
+
+[Unit]
+Description=GateGuard Collector (open/openat telemetry)
+Documentation=file:///opt/gateguard/docs/notes/A-答复C-联动四问.md
+After=systemd-udev-settle.service
+ConditionPathExists=/sys/fs/cgroup
+
+[Service]
+Type=simple
+# <CGROUP_ID> 由部署时替换；duration=0 表示常驻直到停止
+ExecStart=/opt/gateguard/bin/collector_loader <CGROUP_ID> 0
+Restart=on-failure
+RestartSec=2
+# BPF 需要 root 或 CAP_BPF+CAP_PERFMON
+User=root
+# 日志直接进 journal，不额外写文件
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gateguard-collector
+
+# 收紧权限：只需 BPF 与读取 cgroup
+NoNewPrivileges=false
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/sys/fs/cgroup
+
+[Install]
+WantedBy=multi-user.target
