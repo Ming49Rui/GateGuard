@@ -1,0 +1,19 @@
+[Unit]
+Description=GateGuard read-only panel
+After=network.target
+
+[Service]
+Type=simple
+User=@WEB_USER@
+Group=@WEB_GROUP@
+WorkingDirectory=@REPO@
+Environment=PYTHONPATH=@REPO@/src
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@PYTHON@ -m gateguard.cli web serve --run @RUN_DIR@ --host 127.0.0.1 --port @PORT@
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

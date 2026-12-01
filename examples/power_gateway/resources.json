@@ -1,0 +1,52 @@
+{
+  "schema_version": "3.1",
+  "catalog_id": "resources-collector",
+  "version": "1",
+  "basis_refs": [
+    {
+      "basis_id": "team-collector",
+      "kind": "team_simulation",
+      "source": "docs/B-permissions.md",
+      "statement": "采集可读配置、读写已有采集文件、写本服务日志；配置不可修改。待 C 核对、组长审核。",
+      "review_status": "pending"
+    }
+  ],
+  "resources": [
+    {
+      "resource_id": "config",
+      "logical_root": "config",
+      "root_relative_path": "config",
+      "resource_type": "directory",
+      "managed_by": [],
+      "description": "预建配置区",
+      "basis_refs": ["team-collector"]
+    },
+    {
+      "resource_id": "telemetry",
+      "logical_root": "telemetry",
+      "root_relative_path": "telemetry",
+      "resource_type": "directory",
+      "managed_by": ["collector"],
+      "description": "预建采集数据区",
+      "basis_refs": ["team-collector"]
+    },
+    {
+      "resource_id": "logs",
+      "logical_root": "logs",
+      "root_relative_path": "logs",
+      "resource_type": "directory",
+      "managed_by": ["collector"],
+      "description": "本服务日志区",
+      "basis_refs": ["team-collector"]
+    },
+    {
+      "resource_id": "reports",
+      "logical_root": "reports",
+      "root_relative_path": "reports",
+      "resource_type": "directory",
+      "managed_by": [],
+      "description": "预置职责外测试区",
+      "basis_refs": ["team-collector"]
+    }
+  ]
+}
