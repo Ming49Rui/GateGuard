@@ -96,6 +96,15 @@ fixture 每次重建 hash 会变，故不在本文粘贴固定值。
 - 阻断率与恢复指标要等 **E 的 violation/recovery 包**才有分母。
 - `authorization_truth` 要等 **组长批准 BusinessSpec** 才能从 not_checked 转 passed。
 
+进展（2026-12-01 晚）：
+
+- C 已在 `ScenarioRunner` 补齐 `basis/` 与 `inputs/` 复制并登记 `input_refs`
+  （`fe4ee46`）；F 侧新增的 `BASIS_SOURCE_MISSING` / `INPUT_REFS_EMPTY` 检查
+  在 run 级即可发现同类问题，不必等 B 的 dataset 校验。
+- E 补了 `scripts/attack/` 的 VM 收包脚本（`ce4ea8c`），但尚未产出 run 包。
+- 因此仍只有 4 个 normal 包；划分、B 校验保持 passed，指标仍为 N/A。
+  下一步只要 E 交出 violation/recovery 包，F 直接复用同一条流水线出分母。
+
 ## 6 下一角色需要提供什么
 
 - **B**：3.1 官方 fixture（有效/无效各一组）、`Dataset.validate`、正式 specs 与 hash。
