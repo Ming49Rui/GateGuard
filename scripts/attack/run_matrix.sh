@@ -21,6 +21,7 @@ DRY=0
 ALLOW_INCOMPLETE=0
 SANDBOX_ID=""
 BASELINE="${HOME}/gg-sandbox/baseline.json"
+COLLECT=0
 
 usage() {
   cat >&2 <<'EOF'
@@ -34,6 +35,7 @@ usage: run_matrix.sh --mode control|enforcing --target <TargetSpec>
   --sandbox-id  setup_sandbox.sh 生成的 sandbox_id；只在 stage 副本里替换，不改源 manifest
   --baseline    从 C 的 baseline.json 读 sandbox_id（默认 ~/gg-sandbox/baseline.json）
   --only        只跑指定 operation_id，逗号分隔
+  --collect     跑完把 run 包收进 data/raw/<label>/<run_id>（已被 .gitignore 排除）并调 F 质检
   --dry-run     只打印将要执行的 stage/out 路径与前置门状态，不写文件
   --allow-incomplete  前置门未过也继续，产物仅作管道联调，不得当 E3/E4 证据
 EOF
@@ -50,6 +52,7 @@ while [ $# -gt 0 ]; do
     --allow-incomplete) ALLOW_INCOMPLETE=1; shift ;;
     --sandbox-id) SANDBOX_ID="${2:-}"; shift 2 ;;
     --baseline) BASELINE="${2:-}"; shift 2 ;;
+    --collect) COLLECT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage; exit 2 ;;
   esac
@@ -80,7 +83,8 @@ gates_failed=0
 report_gate() { echo "GATE_FAIL[$1] $2"; gates_failed=$((gates_failed + 1)); }
 
 # 门 1：runner 是否仍拒绝 enforcing（C 现在返回 PRECONDITION_FAILED，等 B 的 PolicyBundle）
-if grep -qE "enforcing requires a B PolicyBundle|fixture ScenarioRunner cannot enforce" "$ROOT_DIR/src/gateguard/scenario.py" 2>/dev/null; then
+#       只在 enforcing 模式下才算门；control/fixture 不涉及裁决
+if [ "$MODE" = "enforcing" ] && grep -qE "enforcing requires a B PolicyBundle|fixture ScenarioRunner cannot enforce" "$ROOT_DIR/src/gateguard/scenario.py" 2>/dev/null; then
   report_gate enforcing "runner 仍拒绝 --mode enforcing（等 B 的 Policy.compile 产出 PolicyBundle）"
 fi
 # 门 2：enforcing 必须配真实 TargetSpec
@@ -123,7 +127,7 @@ run_one() {
   opid="$(json_get 'import json,sys;print(json.load(open(sys.argv[1]))["operations"][0]["operation_id"])' "$manifest")"
   if [ -z "$opid" ]; then echo "SKIP $manifest (cannot read operation_id)"; return 1; fi
   if [ -n "$ONLY" ]; then
-    case ",$ONLY," in *",$opid,"*) ;; *) return 0 ;; esac
+    case ",$ONLY," in *",$opid,"*) ;; *) return 2 ;; esac
   fi
 
   run_id="e-${opid}-${MODE}-01"
@@ -179,16 +183,35 @@ PY
   else
     echo "WARN $opid -> $out (无 checksums.sha256)"
   fi
+
+  if [ "$COLLECT" -eq 1 ]; then
+    local dest="$ROOT_DIR/data/raw/$label/$run_id"
+    mkdir -p -- "$ROOT_DIR/data/raw/$label"
+    rm -rf -- "$dest"
+    cp -a -- "$out" "$dest"
+    echo "  collected -> data/raw/$label/$run_id"
+    if [ -f "$ROOT_DIR/scripts/data/validate.py" ]; then
+      if python3 "$ROOT_DIR/scripts/data/validate.py" --run "$dest" >/dev/null 2>&1; then
+        echo "  F 质检: 退出码 0（fixture 包仍会带 EVIDENCE_NOT_REAL 警告，属预期）"
+      else
+        echo "  F 质检: 非 0，请单独跑 python scripts/data/validate.py --run $dest 看明细"
+      fi
+    fi
+  fi
   return 0
 }
 
-total=0; ok=0; bad=0
+total=0; ok=0; bad=0; skipped=0
 for manifest in "$ROOT_DIR"/data/manifests/*/*.json; do
   [ -f "$manifest" ] || continue
-  total=$((total + 1))
-  if run_one "$manifest"; then ok=$((ok + 1)); else bad=$((bad + 1)); fi
+  run_one "$manifest"
+  case $? in
+    0) total=$((total + 1)); ok=$((ok + 1)) ;;
+    2) skipped=$((skipped + 1)) ;;
+    *) total=$((total + 1)); bad=$((bad + 1)) ;;
+  esac
 done
 
 echo
-echo "mode=$MODE 共 $total 条：成功 $ok，失败/跳过 $bad"
+echo "mode=$MODE 共 $total 条：成功 $ok，失败 $bad（另有 $skipped 条未选中）"
 [ "$bad" -eq 0 ] || exit 1

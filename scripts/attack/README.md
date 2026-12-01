@@ -44,7 +44,40 @@ scripts/attack/run_matrix.sh --mode enforcing --target <real TargetSpec>
 - `run_id` = `e-<operation_id>-<mode>-01`；`data/manifests/README.md` 的矩阵里有全部 30 条对照；
 - 恢复场景（R-01/R-02）不走 `enforcing` 配对，脚本会跳过。
 
-## 当前状态（2026-12-01 22:20）
+## 在 Linux VM 上跑第一批包（当前只能产出 fixture 联调包）
+
+前提：Ubuntu 22.04+/24.04（python ≥3.12），仓库按 LF 检出。
+
+```bash
+git clone https://github.com/Ming49Rui/GateGuard.git && cd GateGuard
+python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[test]"
+
+# 1) 建 Btrfs 沙箱（需要 sudo），拿到 sandbox_id 与 live 根
+bash scripts/setup_sandbox.sh --source '04_D_正常数据/data/inputs/pwr-n1-train-001/live'
+cat ~/gg-sandbox/baseline.json          # 记下 sandbox_id
+
+# 2) fixture TargetSpec 的 live_root 改成本机实际路径
+python3 - <<'PY'
+import json, os
+t = json.load(open('examples/power_gateway/target.json'))
+t['launch_info']['live_root'] = os.path.expanduser('~/gg-sandbox/mnt/live')
+json.dump(t, open(os.path.expanduser('~/e-target-fixture.json'), 'w'), ensure_ascii=False, indent=2)
+PY
+
+# 3) 先单条验证管道，再全量
+bash scripts/attack/run_matrix.sh --mode control --target ~/e-target-fixture.json \
+  --baseline ~/gg-sandbox/baseline.json --only V-01
+bash scripts/attack/run_matrix.sh --mode control --target ~/e-target-fixture.json \
+  --baseline ~/gg-sandbox/baseline.json --collect
+```
+
+`--collect` 会把每包收进 `data/raw/<label>/<run_id>/` 并调 `scripts/data/validate.py` 质检。
+
+**这批包的定位**：`--mode control` 仍是 C 的 fixture driver，产物 `evidence_kind=fixture`，F 会报 `EVIDENCE_NOT_REAL`——它只能证明 **E 的 15 条 manifest 能被 runner 接受、包结构与 checksum 合规**，是跨角色的管道联调，**不是 E3 的对照证据、也不能算阶段 6 回归**。真实对照必须等 C 把 fixture driver 换成 A 的真实 Collector。
+
+## 当前状态（2026-12-01 22:27）
+
+
 
 - `--dry-run` 已在本机验证：15 条路径全部可解析；四项前置门里 **①（enforcing 待 B 的 PolicyBundle）仍未过**，④ 已被 C 补齐。
 - **真实执行尚未跑过**：`enforcing` 现在返回 `PRECONDITION_FAILED`（等 B 的 `Policy.compile` + A 的 `Guard.install`）；真实 `TargetSpec` 需在 VM 上用 `scripts/register_target.py` 生成；`sandbox_id` 需先跑一次 `setup_sandbox.sh`。
