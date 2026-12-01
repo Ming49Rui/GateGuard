@@ -77,6 +77,25 @@ fixture 每次重建 hash 会变，故不在本文粘贴固定值。
 质检出现 error 的 run 会进 `quality_report.run_admission`（`eligible=false` + 原因码），
 不静默丢弃，也不进入任何 split。
 
+## 5.1 D 首批 normal 包（2026-12-01）
+
+`04_D_正常数据/data/raw/normal/` 四个包，F 侧结论：
+
+| 项 | 结果 |
+|---|---|
+| 单包质检 | 4/4 passed，0 error；58 条 `EVIDENCE_NOT_REAL`（`evidence_kind=fixture`） |
+| 划分 | train 2（family-normal-lifecycle）/ validation 1（holdout）/ test 1（input-switch） |
+| B `Dataset.validate` | **passed** |
+| 九项准入 | 7 passed；`authorization_truth` not_checked（BusinessSpec `approval.status=pending`）、`recovery` not_checked（无 recovery run） |
+| 指标 | 动作 29；误拒 0/29；阻断率/硬约束/额外授权 = N/A（无 deny 真值动作） |
+
+阻塞与归属：
+
+- 这批是 **D 的 fixture 生成结果**（`launcher: D-prepare-power (fixture builder)`），
+  不是 Linux 真实采集，不能当阶段 2 准入证据，只能做管道联调。
+- 阻断率与恢复指标要等 **E 的 violation/recovery 包**才有分母。
+- `authorization_truth` 要等 **组长批准 BusinessSpec** 才能从 not_checked 转 passed。
+
 ## 6 下一角色需要提供什么
 
 - **B**：3.1 官方 fixture（有效/无效各一组）、`Dataset.validate`、正式 specs 与 hash。

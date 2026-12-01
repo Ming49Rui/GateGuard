@@ -867,8 +867,14 @@ def gate(dataset_dir: Path, deep: bool = True) -> Report:
         "recovery": {"RECOVERY_REPORT_ABSENT"},
     }
     unverified_codes = {u["code"] for u in rep.unverified}
+    # 数据集不含 recovery run 时，"恢复"项没有可判定的对象，不能记 passed
+    dataset_payload = read_json_file(dataset_dir / "dataset.json", Report(str(dataset_dir), "dataset"), "dataset.json")
+    refs = (dataset_payload or {}).get("run_refs") or []
+    has_recovery = any(isinstance(ref, dict) and ref.get("label") == "recovery" for ref in refs)
     for key, title in GATE_ITEMS:
         status = status_for(key)
+        if key == "recovery" and not has_recovery:
+            status = "not_checked"
         if status == "passed" and unverified_codes & downgrade.get(key, set()):
             status = "not_checked"
         rep.check(key, status, title)
