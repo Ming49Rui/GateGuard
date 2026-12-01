@@ -3,7 +3,7 @@
   "note": "这些是 fixture run 包；checksums_sha256 是各包 checksums.sha256 的字节 hash，重建后可能变化，文档以本文件为准。evidence_kind=fixture，不是 Linux 实测。",
   "runs": [
     {
-      "checksums_sha256": "538ebb2b919311693732dba912f7434f1fd0b1e44bc5c20dee4fec0b3563646b",
+      "checksums_sha256": "fbde8dcceb3158c5bdb3c7d283b1e6b97b54aac021270b98eda19b651c99d690",
       "comparison_id": null,
       "event_count": 18,
       "family_id": "family-normal-lifecycle",
@@ -19,7 +19,7 @@
       "telemetry_records": 240
     },
     {
-      "checksums_sha256": "db0ad1f716aacbc4d86de8e8887c155f6bccb9b77f5ed2284285b3820b5b0291",
+      "checksums_sha256": "8b27c865d0ac8536cb734baf64ad31989e5d17317132e71f25a257072d9dcbc1",
       "comparison_id": null,
       "event_count": 14,
       "family_id": "family-normal-lifecycle",
@@ -35,7 +35,7 @@
       "telemetry_records": 24
     },
     {
-      "checksums_sha256": "ddaa2879e14d1edf88ddf41db4b15f510c52882aaeb9ca8196966c1ae9e25e89",
+      "checksums_sha256": "9d46a1a1c331d25ac1ba11cdf7484779f449772df4a8a815498adb8a7f640194",
       "comparison_id": null,
       "event_count": 14,
       "family_id": "family-normal-input-switch",
@@ -51,7 +51,7 @@
       "telemetry_records": 24
     },
     {
-      "checksums_sha256": "b8ae4f9506624b4e2520a5606518a86ef8a3789663753d20028956578829c489",
+      "checksums_sha256": "7c38acbbaddc9e14668b5316ef65931e43cc197ccb23eb29791db085c1e1dcb4",
       "comparison_id": null,
       "event_count": 12,
       "family_id": "family-normal-holdout",

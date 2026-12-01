@@ -188,7 +188,28 @@ id 等于输入包 id、path 为 `inputs/readings.jsonl`，且**禁止出现 dev
 > 状态：本修复已在工作区完成并通过 `verify`，**尚未提交/推送**（等网络）。F 拿到新包后
 > 重新 split 即可；D 这边的 fixture 结论不因修复而升级为真实证据。
 
-## 9 已知限制
+## 9 真实运行准备（2026-12-01 晚，按组长最新指令）
+
+组长要求把 fixture 转成真实 Linux 正常 run。本轮已做：
+
+| 交付 | 说明 |
+|---|---|
+| `data/run-bundles/<run_id>/` | 按 C 的 `scenario.py` 实际要求组织的可直接运行场景包：`manifest.json` + `specs/` + `basis/` + `inputs/readings.jsonl` + `target.template.json` |
+| `scripts/data/check_real_run.py` | 真实 run 验收检查器（10 项），重点核对：证据是否 `real`、采集记录是否新增、normal 动作有没有 deny、（未开 Guard 时该项标 `not_checked`）、input_refs 是否只有一条电力输入 |
+| `docs/real-run-plan.md` | 给 C 的对接契约、四个场景清单、验收顺序、组长要求的字段落点 |
+
+要点：
+
+- C 的 runner 会把 `inputs/` 下**每个文件**登记成 `input_refs`，所以场景包的 `inputs/`
+  **只放 `readings.jsonl`**，不放 `device.json`（否则 F 的连通组问题会复发）。
+- `target.template.json` 只是模板，C 必须用真实登记值填 `instance_id`/`cgroup_path`/
+  `cgroup_id`/`launcher`/`live_root`；`/srv/gateguard/live` 是占位路径。
+- 现在的 batch 只能 `--mode control`（enforcing 需要 B 的 bundle 与 A 的安装）。
+  **control 阶段不能证明"没有误拦截"**，检查器会如实标 `not_checked` 并给 warning。
+- 在 fixture 包上试跑检查器：`exit=2`，正确报出"18/18 条事件不是 real、os_info=fixture、
+  launch_info=fixture"，同时结构/checksum/规格引用/记录增量（delta=240）都通过。
+
+## 10 已知限制
 
 - 没有 Ubuntu 环境前，所有 run 都只是契约形状样例，不能用于阻断率/覆盖性/性能结论。
 - 输入是合成数据，`device_id` 只是命名；不映射真实设备，不产生任何主机权限。
