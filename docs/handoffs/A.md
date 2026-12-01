@@ -84,5 +84,21 @@ sudo cat /sys/kernel/debug/tracing/trace_pipe
 
 ## 7. 下一步计划
 
-- Demo 2：按 cgroup 识别目标进程（`bpf_get_current_cgroup_id`）+ 用 BPF map 存受保护路径（为接 B 的 PolicyBundle 打基础）。
-- 阶段 2：实现 Collector（参考 BCC opensnoop），与 C 登记目标、与 B 冻结 ABI。
+- ~~Demo 2：按 cgroup 识别目标进程（`bpf_get_current_cgroup_id`）+ 用 BPF map 存受保护路径~~（cgroup 识别已通，char[] map key 匹配失败，见 §8）。
+- map ABI 已冻结到 v1.0（见 `01_A_系统构建/map-abi.md`），下一步：按 ABI 写最小 `install` 验证（staging + 原子切换 + generation 核验），与 B 的 `Policy.compile` 联调。
+- 阶段 2：实现 Collector（参考 BCC opensnoop），与 C 登记目标。
+
+## 8. map ABI 冻结记录（2026-12-01）
+
+A 发布 `map-abi.md`，B 确认四点后冻结为 **v1.0**：
+
+1. `policy_version` = 32 字节定长 ASCII（≤31 字节补零，超长/非 ASCII/内嵌 NUL 报错，相等性校验）。
+2. 动作编码 read=0 / write=1（ABI 层枚举；业务层仍用字符串；未知编码拒绝）。
+3. 规则载荷 JSON 增加 `rule_id`；v0.1 只支持 exact/allow，目录规则报 `CAPABILITY_UNSUPPORTED`；完整 Bundle 仍需 scope/checksum 等。
+4. binding generation 由 **C 统一分配、B 携带、A 核验**：`uint64` 从 1 起，重新绑定才递增，A 安装时核对 `binding_id+generation` 与可信登记**完全一致**。
+
+### 8.1 Demo 2 遗留问题（未解决，需在 install 落地时规避）
+
+- cgroup 识别逻辑正确（每个 GNOME 终端 = 独立 cgroup scope，验证须同终端）。
+- 但 `char[256]` 作 map key 匹配失败，即使显式清零仍 `no match, allow`。
+- **规避方案**：正式 ABI 的 map key 用定长数值/哈希结构（`gg_rule_key`：subject_hash/resource_hash/action，16 字节），不用变长字符串 key，从根上绕开 char[] key 匹配问题。`relative_path` 作为 value 存，配合 §3.3 全字段回存复核。
