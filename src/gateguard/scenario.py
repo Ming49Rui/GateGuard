@@ -123,15 +123,20 @@ class ScenarioRunner:
         out_dir: str | Path,
         target_path: str | Path,
         mode: str = "control",
+        collector_role: str = "D",
+        comparison_id: str | None = None,
     ) -> ScenarioResult:
         manifest_path = Path(manifest_path).expanduser().resolve()
         out_dir = Path(out_dir).expanduser().resolve()
         target_path = Path(target_path).expanduser().resolve()
 
+        if collector_role not in ("D", "E"):
+            raise ContractError("DATA_INVALID", f"collector_role must be D or E, got {collector_role!r}")
         if mode == "enforcing":
             raise ContractError(
-                "CAPABILITY_UNSUPPORTED",
-                "fixture ScenarioRunner cannot enforce; A's real collector/cgroup/guard is required",
+                "PRECONDITION_FAILED",
+                "enforcing requires a B PolicyBundle (Policy.compile) and A Guard installation; "
+                "no synthetic bundle is created by C",
             )
         if mode not in ("control", "fixture"):
             raise ContractError("DATA_INVALID", f"unsupported mode: {mode}")
@@ -279,8 +284,8 @@ class ScenarioRunner:
             "run_id": run_id,
             "scenario_id": manifest_data["scenario_id"],
             "family_id": manifest_data["family_id"],
-            "comparison_id": None,
-            "collector_role": "D",
+            "comparison_id": comparison_id,
+            "collector_role": collector_role,
             "seed": manifest_data["seed"],
             "code_commit": None,
             "dirty": True,
