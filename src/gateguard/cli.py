@@ -69,6 +69,17 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     add("btrfs", shutil.which("btrfs") is not None, shutil.which("btrfs") or "btrfs command not found")
     add("systemd", Path("/run/systemd/system").exists(), "/run/systemd/system")
 
+    capabilities: dict[str, Any] | None = None
+    capabilities_error: str | None = None
+    try:
+        from .guard import Guard
+
+        capabilities = Guard().capabilities()
+        add("capabilities", True, f"capability_id={capabilities.get('capability_id')}")
+    except Exception as exc:  # noqa: BLE001 - report A's capability failure honestly
+        capabilities_error = f"{type(exc).__name__}: {exc}"
+        add("capabilities", False, capabilities_error)
+
     ok = all(item["ok"] for item in checks)
     payload = {
         "schema_version": SCHEMA_VERSION,
@@ -76,6 +87,8 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "overall": "ok" if ok else "failed",
         "checks": checks,
+        "capabilities": capabilities,
+        "capabilities_error": capabilities_error,
     }
     _print(payload, args.out)
     return EXIT_OK if ok else EXIT_PRECONDITION

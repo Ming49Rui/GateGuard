@@ -19,11 +19,15 @@
 - Fixture ScenarioRunner：`src/gateguard/scenario.py`。
   - 校验 `ScenarioManifest`、`TargetSpec`；
   - 复制 specs 并核对 sha256；
+  - **复制 specs 引用的 `basis/` 本地载荷**，缺失时 `DATA_INVALID`，不再让 F 的 `BASIS_SOURCE_MISSING` 在 run 质检才发现；
+  - **复制 run 自带 `inputs/` 并填 `metadata.input_refs`**（id/version/path/sha256）；
+  - 支持 `--collector-role D|E`、`--comparison-id`；
   - 驱动 C 模拟 Gateway 执行 read/write；
   - 写 `manifest.json`、`metadata.json`、`events.jsonl`、`outcomes.jsonl`、`decisions.jsonl`、`initial_files.json`、`final_files.json`、`checksums.sha256`；
   - 所有主机观察标 `evidence_kind=fixture`、`source=C-fixture-driver`，不宣称真实。
 - CLI：
-  - `preflight`、`gateway sample/health`；
+  - `preflight`：粗探测 + 调 A 的 `Guard.capabilities()` 输出正式 Capabilities；失败时保留 `capabilities_error`，不伪造 supported；
+  - `gateway sample/health`；
   - `scenario run --manifest --out --target --mode control|fixture --collector-role D|E --comparison-id ...`；
   - `dataset validate`（B `Dataset.validate`）；
   - `policy explain/validate/learn`（B API）；
@@ -64,6 +68,7 @@
 - `scripts/assemble_specs.py` 对 `collector-v2` 的 refs 校验通过并生成 `assembly.json`。
 - `scripts/register_target.py` 已在 VM 的会话 cgroup 上试跑：能读 `/proc/<pid>/cgroup`，用 `name_to_handle_at()` 得到 `cgroup_id`，并写出 `evidence_kind=real` 的 TargetSpec；这不是 collector 的专用 cgroup，只证明登记路径可用。
 - `scenario run --collector-role E --comparison-id comp-1` 实测 metadata 写入 `collector_role=E`、`comparison_id=comp-1`。
+- E 的 V-01（经 assemble_specs 装配）实测：run 包包含 `basis/collector-duty.md`；D 的 normal-start run 实测：`inputs/` 被复制，`metadata.input_refs` 含 device.json/readings.jsonl 的 path/sha256。
 - `incident recover` 默认 dry-run 生成 `blocked` job；`incident status` 可查；`--execute` 返回 3。
 - 恢复状态机测试：正常路径 8 步到 restored；跳步被拒绝；failed→rescue_required 可用。
 - 分支已合并最新 `main`（`db97ec7`），当前为 `c/collector-fixture-panel`。

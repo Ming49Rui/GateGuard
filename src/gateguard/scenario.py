@@ -162,6 +162,7 @@ class ScenarioRunner:
 
         # Copy manifest and all spec payloads, checking sha256.
         shutil.copyfile(manifest_path, out_dir / "manifest.json")
+        spec_payloads = []
         for name, ref in manifest_data["spec_refs"].items():
             if ref is None:
                 continue
@@ -173,6 +174,46 @@ class ScenarioRunner:
             dst = out_dir / ref["path"]
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
+            spec_payloads.append(json.loads(src.read_text(encoding="utf-8")))
+
+        # Copy local basis payloads referenced by the specs.  A missing local
+        # basis source is a package error, not something to silently drop.
+        basis_sources: set[str] = set()
+        for payload in spec_payloads:
+            for basis in payload.get("basis_refs", []) or []:
+                source = basis.get("source")
+                if not isinstance(source, str) or not source:
+                    continue
+                if source.startswith(("http://", "https://", "/")):
+                    continue
+                basis_sources.add(source)
+        for relative in sorted(basis_sources):
+            src = manifest_path.parent / relative
+            if not src.is_file():
+                raise ContractError("DATA_INVALID", f"basis source missing: {src}")
+            dst = out_dir / relative
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+
+        # Copy input payloads when the package carries them, and register the
+        # exact bytes in metadata.input_refs.
+        input_refs: list[dict[str, Any]] = []
+        inputs_dir = manifest_path.parent / "inputs"
+        if inputs_dir.is_dir():
+            shutil.copytree(inputs_dir, out_dir / "inputs", dirs_exist_ok=True)
+            for src in sorted(inputs_dir.rglob("*")):
+                if not src.is_file():
+                    continue
+                relative = src.relative_to(manifest_path.parent).as_posix()
+                digest = _sha256(src)
+                input_refs.append(
+                    {
+                        "id": f"input:{relative}",
+                        "version": "1",
+                        "path": relative,
+                        "sha256": digest,
+                    }
+                )
 
         # Source archive for metadata since code_commit is null.
         source_dir = out_dir / "source"
@@ -303,7 +344,7 @@ class ScenarioRunner:
             "capabilities_ref": None,
             "bindings_ref": None,
             "spec_refs": manifest_data["spec_refs"],
-            "input_refs": [],
+            "input_refs": input_refs,
             "collection_summary": {
                 "event_count": len(events),
                 "lost_count": 0,
