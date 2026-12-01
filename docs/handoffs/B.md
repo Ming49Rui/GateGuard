@@ -2,6 +2,20 @@
 
 日期 2026-12-01；实现 B-0.1.0；schema 3.1。范围为用户确认的第 1—3 阶段：权限表草案、共同模型/校验、精确规则生成/判断/解释/正常回放。
 
+## 最新：恢复共享模型 B-recovery-1 已交付
+
+本轮基于 main 0db7ba1，补齐可导入的 Incident、Snapshot、RecoveryReport、状态历史/快照前置/报告跨字段和跨记录校验。共用数据 schema 仍为 3.1，新增 contract_version=B-recovery-1。canonical Schema 已重新导出；旧数据、A/C 程序、CLI 和根依赖未改写。下方“恢复模型未交付”的内容保留为历史。
+
+C/F 的字段、调用、指标定义和适配要求已写进 [interfaces.md 的恢复接口](../interfaces.md)。纯数据入口在 contracts/recovery.py：Incident.transition 返回新模型，validate_recovery_point 检查实际恢复点的声明前置，validate_recovery_context 检查事故/快照/报告关系，validate_recovery_package 校验恢复包与全部引用。状态图与 C 的现有 TRANSITIONS 一致；C RecoveryJob 的 request_id/幂等/blocked 仍由任务层保留。没有自动开启任何恢复执行。
+
+成功门槛：文件/元数据、旧进程退出与引用释放、新代绑定和实际安装回执、恢复后新实例的新采样都需核验通过。快照须只读并经人工核验；fixture 不能批准成真实恢复点。RTO 用同一单调时钟从接受恢复请求到新健康采样计算，RPO/正常记录与字节损失独立保留未知值；未测不能填 0。证据 hash 校验不代替实际测量或现场验证。
+
+样例在 schemas/fixtures/recovery-v1/，包含 fixture 的三个模型、模拟证据与完整 checksums；snapshot 为 validated/pending，runtime_verified=false；模拟数值不能计入真实实验。恢复点不存在的失败报告允许无 Snapshot，避免倒逼伪造 subvol_id。
+
+真实 Linux 联调和本次具体策略/快照审批，仍需 A/C 的当前对象和运行证据；B 没有从样例推定现场已批准。后续 C 接实际执行和报告，F 对真实包测算损失并显式调用恢复校验入口；旧 Dataset.validate 尚未自动接入此新入口。
+
+验证结果：新增恢复检查 17 项；B 全量 96 项，95 通过/1 软链接权限跳过，0 失败/错误（58.873 秒）；F 的 19 项全部通过（16.549 秒）。恢复样例全包 checksum/引用与跨模型校验通过，导出 Schema 与 canonical 定义一致，源码语法、文档链接/围栏及差异空白检查通过。本轮未提交或推送，未执行真实恢复。
+
 ## 最新：修复合并冲突并交付 Policy.compile
 
 本轮基于 main 5336313，清理 contracts/__init__.py、models.py、schema.py 中已进入提交的冲突标记和相同重复内容，未改变模型字段。安装样例和 collector-v2 业务依据校验已恢复通过。下方“compile 未实现”的内容均为历史记录。

@@ -227,6 +227,45 @@ D["PolicyBundle"] = record({**INSTALL_BASE, "bundle_id": S, "profile_ref": ref("
         "canonicalization": {"const": "gateguard-json-v1"}, "value": HASH})})
 
 
+RECOVERY_STATES = ("detected", "isolating", "isolated", "evidence_saved", "stopping", "stopped",
+                   "recovering", "verifying", "restored", "failed", "rescue_required")
+RECOVERY_BASE = {"contract_version": {"const": "B-recovery-1"}, "evidence_kind": enum("real", "fixture")}
+ERROR = obj({"code": S, "message": S, "retryable": BOOL, "context": ANY_OBJECT})
+VERIFICATION = obj({"status": enum("passed", "failed", "not_checked"), "detail": S,
+                    "evidence_refs": array(ref("Ref"))})
+D["Incident"] = record({**RECOVERY_BASE, "incident_id": S, "run_id": S,
+    "trigger_type": enum("manual_test", "manual_report", "guard_deny", "health_failure"),
+    "trigger_event_id": nullable(S), "service_id": S, "instance_id": S,
+    "state": enum(*RECOVERY_STATES), "created_at": UTC, "updated_at": UTC,
+    "evidence_refs": array(ref("Ref")), "recovery_point_id": nullable(S), "error": nullable(ERROR),
+    "history": array(obj({"from": enum(*RECOVERY_STATES), "to": enum(*RECOVERY_STATES),
+                          "ts": UTC, "note": TEXT, "error": nullable(ERROR)}))})
+D["Snapshot"] = record({**RECOVERY_BASE, "snapshot_id": S, "run_id": S, "service_id": S,
+    "kind": enum("baseline", "periodic", "incident"), "created_at": UTC, "subvol_id": UINT64,
+    "readonly": BOOL, "trust_status": enum("unverified", "validated", "approved", "rejected"),
+    "approval": ref("Approval"), "manifest_hash": HASH, "manifest_ref": ref("Ref"),
+    "business_sequence": nullable(N)})
+D["RecoveryReport"] = record({**RECOVERY_BASE, "report_id": S, "run_id": S,
+    "incident_id": S, "recovery_point_id": S, "service_id": S, "instance_id": S,
+    "recovered_instance_id": nullable(S), "started_at": UTC, "finished_at": UTC,
+    "file_checks": VERIFICATION, "metadata_checks": VERIFICATION,
+    "process_checks": obj({"verification": VERIFICATION, "populated": nullable({"type": "integer", "enum": [0, 1]}),
+                           "references_released": nullable(BOOL)}),
+    "protection_checks": obj({"verification": VERIFICATION, "old_binding_id": nullable(S),
+        "new_binding_id": nullable(S), "old_generation": nullable(UINT64), "new_generation": nullable(UINT64),
+        "policy_version": nullable(S), "install_receipt_ref": nullable(ref("Ref"))}),
+    "health_checks": obj({"verification": VERIFICATION, "instance_id": nullable(S),
+        "new_sample_ref": nullable(ref("Ref")), "new_sample_sequence": nullable(N), "observed_at": nullable(UTC)}),
+    "timing": obj({"clock_id": S, "start_monotonic_ns": N, "finish_monotonic_ns": N,
+                   "healthy_monotonic_ns": nullable(N)}),
+    "loss_measurement": obj({"status": enum("measured", "not_checked"), "method": nullable(S),
+        "before_ref": nullable(ref("Ref")), "after_ref": nullable(ref("Ref")),
+        "last_legitimate_at": nullable(UTC), "recovery_point_last_record_at": nullable(UTC)}),
+    "rto_ms": nullable(N), "rpo_ms": nullable(N), "lost_legitimate_records": nullable(N),
+    "lost_legitimate_bytes": nullable(N), "outcome": enum("restored", "failed", "rescue_required", "incomplete"),
+    "runtime_verified": BOOL, "unchecked_items": STRINGS, "error": nullable(ERROR)})
+
+
 def _valid_format(name: str, value: str) -> bool:
     if name == "utc":
         try:
