@@ -239,3 +239,13 @@ def fnv1a32(s: str) -> int:
 ```
 
 > 两侧对同一 `subject_id`/`resource_id`/拼接路径（UTF-8 字节）哈希结果必须一致，这是 A/B 联调的第一条自检项。
+
+## 12. 实现备注（2026-12-01，A 落地反馈）
+
+以下为实现过程中确认的约束，供 B 编译规则时对齐：
+
+1. **单目标场景的 subject/resource 占位**：首版单服务单资源，内核态按 `(0, 0)` 查 `gg_scope` 与 `gg_rules` 的 subject_hash/resource_hash。**安装时必须同样写 `(0, 0)`**，否则规则永远查不到（会静默全放行）。真实 hash 保存在 value 的审计字段中。多 subject/resource 需扩展 ABI 版本。
+2. **`path_hash` 基于实际绝对路径**：内核态 `bpf_d_path` 得到的是绝对路径（如 `/tmp/x/config/device.json`），故 `path_hash` 必须用「live_root + root_relative_path + relative_path」的完整路径计算，不能用相对路径。
+3. **`file_open` 用 `f_flags & O_ACCMODE`**：该 hook 中 `f_mode` 可能未初始化，ABI 使用者须注意。
+4. **`file_permission` 无法用 `bpf_d_path`**：该 hook 用 inode+dev 标识文件（`gg_inode` 表），是 `file_open` 的补充，用于覆盖已打开/继承 fd 的写。
+5. **读写分离口径**：`file_open` 按 `O_WRONLY/O_RDWR` 判写；`file_permission` 按 `MAY_WRITE|MAY_APPEND` 判写。两者都对同一份 `gg_rules` 的 action=1 记录生效。

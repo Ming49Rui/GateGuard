@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include "guard.skel.h"
@@ -23,6 +24,7 @@
 // 与内核态一致的结构布局
 struct gg_scope_key { __u32 subject_hash; __u32 resource_hash; };
 struct gg_rule_key  { __u32 subject_hash; __u32 resource_hash; __u32 path_hash; __u32 action; };
+struct gg_inode_key { __u64 ino; __u32 dev; __u32 reserved; };
 struct gg_rule_val  {
     __u32 subject_hash; __u32 resource_hash; __u32 path_hash; __u32 action;
     __u8 allow; __u8 path_len; char relative_path[240];
@@ -147,6 +149,28 @@ int main(int argc, char **argv)
         fprintf(stderr, "Failed to activate: %s\n", strerror(errno)); goto cleanup;
     }
     printf("ACTIVE GEN = %u (atomic switch done)\n", slot);
+
+    // 4.5 写入 inode 白名单（file_permission 用）
+    {
+        struct stat st;
+        if (stat(allowed_path, &st) != 0) {
+            fprintf(stderr, "stat allowed_path failed: %s\n", strerror(errno));
+            goto cleanup;
+        }
+        /* 用户态 st_dev 是 glibc new_encode_dev 格式，内核 s_dev 是 MKDEV((major<<20)|minor)。
+         * 必须转换，否则 inode 白名单永远匹配不上（会导致全拒）。 */
+        __u32 kdev = (__u32)((major(st.st_dev) << 20) | minor(st.st_dev));
+        struct gg_inode_key ikey = { .ino = (__u64)st.st_ino,
+                                     .dev = kdev, .reserved = 0 };
+        __u32 one_v = 1;
+        if (bpf_map__update_elem(skel->maps.gg_inode, &ikey, sizeof(ikey),
+                                 &one_v, sizeof(one_v), BPF_ANY)) {
+            fprintf(stderr, "Failed to add inode rule: %s\n", strerror(errno));
+            goto cleanup;
+        }
+        printf("Inode allow added: ino=%llu dev=%u (kernel MKDEV format)\n",
+               (unsigned long long)st.st_ino, kdev);
+    }
 
     // 5. attach
     err = guard__attach(skel);

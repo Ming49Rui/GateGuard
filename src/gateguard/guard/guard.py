@@ -184,3 +184,45 @@ class Guard:
         state = {"target": target, "mode": mode, "enforced": mode == "enforcing"}
         self._mode = state
         return state
+
+    # ---- 与 C 加载器的交接 ----
+
+    def export_rules(self, path: str, target_cgroup_id: int) -> str:
+        """把已编译的规则导出为 C 加载器可读的文本格式。
+
+        格式（每行一条，空格分隔）：
+            TARGET <cgroup_id>
+            SCOPE <subject_hash> <resource_hash>
+            RULE <subject_hash> <resource_hash> <path_hash> <action> <allow> <path>
+            META <abi_version> <generation> <rule_count> <scope_count> <policy_version>
+
+        说明：Python 侧负责编译/校验，C 加载器负责写入内核 map。
+        跨进程无法共享 map fd，故用文件交接（docs/handoffs/A.md §11 记录）。
+        """
+        if self._installed is None:
+            raise GuardError("尚未 install，无规则可导出")
+        rc = self._installed
+        lines = [f"TARGET {target_cgroup_id}", ""]
+        # scope：去重 (subject_hash, resource_hash)
+        seen = set()
+        for sc in self._pending_scope:
+            sh = fnv1a32(sc["subject_id"])
+            rh = fnv1a32(sc["resource_id"])
+            if (sh, rh) in seen:
+                continue
+            seen.add((sh, rh))
+            lines.append(f"SCOPE {sh} {rh}")
+        lines.append("")
+        for e in self._pending_entries:
+            # path 里可能有空格，放最后并保留原样
+            lines.append(f"RULE {e['subject_hash']} {e['resource_hash']} "
+                         f"{e['path_hash']} {e['action']} 1 {e['relative_path']}")
+        lines.append("")
+        pv = rc.policy_version.replace(" ", "_")
+        lines.append(f"META {rc.map_abi_version} {rc.binding_generation} "
+                     f"{rc.rule_count} {rc.scope_count} {pv}")
+        text = "\n".join(lines) + "\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+

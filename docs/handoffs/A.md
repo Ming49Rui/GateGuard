@@ -172,3 +172,46 @@ B 复核 1760aa1 后确认四项约定通过，但对完整二进制 ABI 提了�
 - Guard 只覆盖 `file_open` 的写打开；`file_permission` 钩子未实现（阶段 5 的继承 fd 场景需要）。
 - `Guard.install` 的 Python 侧尚未与 C 加载器的双缓冲流程打通（当前 C 加载器是独立验证程序）。
 - 待 B 交付 §10 三项（PolicyBundle 字段名 / checksum 口径 / Capabilities+Bindings 样例）后，冻结完整 ABI 并联调。
+
+## 12. Guard 完整链路打通与关键修复（2026-12-01）
+
+### 12.1 最终架构
+
+`Python Guard.install() → export_rules() 生成 bundle → C 加载器解析 → 内层表构建 → gg_active 原子切换 → BPF LSM 裁决`
+
+- **Python 侧**（`guard/guard.py`）：校验 ABI 版本、policy_version、规则数，编译规则为哈希键，`export_rules()` 输出文本 bundle。
+- **C 侧**（`bpf/guard_loader_bundle.c`）：解析 bundle，用 `bpf_map_create` 构建 4 张内层表，填 `gen_*` 外层槽位，`update gg_active` 原子切换，attach LSM。
+- **验证结果**：写白名单 rc=0（允许）、写非白名单 rc=1（EPERM），文件内容正确。
+
+### 12.2 六个关键坑（真实调试所得，务必留存）
+
+1. **`bpf_d_path` 不能在 `file_permission` 调用**
+   - 报错：`helper call is not allowed in probe`
+   - 原因：内核 `bpf_d_path_allowed()` 白名单不含 file_permission hook
+   - **解法**：file_permission 改用 **inode + dev** 标识文件对象（`BPF_CORE_READ(file, f_inode, i_ino / i_sb, s_dev)`）
+
+2. **用户态 `st_dev` 与内核 `s_dev` 编码不同**
+   - 用户态 `st_dev=2050`（glibc new_encode_dev），内核 `s_dev=8388610`（MKDEV）
+   - **解法**：转换 `kdev = (major(st.st_dev) << 20) | minor(st.st_dev)`
+
+3. **`file_open` 里 `f_mode` 可能未初始化**
+   - 用 `file->f_mode & FMODE_WRITE` 会导致写操作被漏判（永不拦截）
+   - **解法**：改用 `file->f_flags & O_ACCMODE`，判断 `O_WRONLY(1)` / `O_RDWR(2)`
+
+4. **scope/rules 的 subject/resource 占位必须与内核查询一致**
+   - 内核态按 `(0,0)` 查 scope（单目标场景），若安装时存真实 hash 则永远查不到 → **全部放行**（静默失效，极危险）
+   - **解法**：单目标场景安装时统一写 `(0,0)`，真实 hash 仅用于审计
+
+5. **cgroup id 不能用 `stat` 的 st_ino**
+   - `stat -c %i` 与 `bpf_get_current_cgroup_id()` 在本内核上不一致（实测差 51）
+   - **解法**：用 `name_to_handle_at()` 取 kernfs handle 前 4 字节（== `kn->id`）
+
+6. **`bpf_printk`（trace_printk）有速率限制会丢包**
+   - 用 printk 做诊断会被限流，导致误判"hook 未触发"
+   - **解法**：诊断用 **BPF map 计数器**（`__sync_fetch_and_add`），用户态定时 dump
+
+### 12.3 file_permission 与继承 fd 验证
+
+- `file_open` 只拦"打开时"；已打开 fd（含继承 fd）的写由 `file_permission` 覆盖。
+- 验证方法：进程在 LSM attach **前** open 文件拿 fd → attach → 用旧 fd write。
+- 结果：白名单文件旧 fd 写成功、非白名单文件旧 fd 写被 `deny perm-write` 拦截。

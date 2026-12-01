@@ -16,6 +16,32 @@ from typing import Any, Callable
 # 与内核态 collector.bpf.c 一致的结构（用户态通过 skeleton 访问，无需重复定义字段）
 # 事件由 skeleton 的 events ringbuf 读出，按 open_event 布局解析。
 
+
+# open(2) flags（Linux）
+_O_ACCMODE = 0o3
+_O_RDONLY = 0o0
+_O_WRONLY = 0o1
+_O_RDWR = 0o2
+_O_CREAT = 0o100
+_O_TRUNC = 0o1000
+_O_APPEND = 0o2000
+
+
+def classify_open_intent(flags: int) -> str:
+    """按 open flags 判定访问意图：read / write / readwrite。
+
+    O_ACCMODE 决定基本访问模式；O_TRUNC/O_CREAT/O_APPEND 视为写意图。
+    """
+    acc = flags & _O_ACCMODE
+    if acc == _O_RDWR:
+        return "readwrite"
+    if acc == _O_WRONLY:
+        return "write"
+    # O_RDONLY，但带截断/创建/追加也算写意图
+    if flags & (_O_TRUNC | _O_CREAT | _O_APPEND):
+        return "write"
+    return "read"
+
 @dataclass
 class CollectorStats:
     """停止时的统计。"""
@@ -61,8 +87,10 @@ class Collector:
         else:
             result = "success"
             errno = 0
+        intent = classify_open_intent(int(raw["flags"]))
         ev = {
             "schema_version": "3.1",
+            "access_intent": intent,   # read / write / readwrite（按 open flags 判定）
             "event_id": None,          # 由上层分配（A 不伪造 operation_id）
             "run_id": self._run,
             "service_id": self._target.get("service_id"),

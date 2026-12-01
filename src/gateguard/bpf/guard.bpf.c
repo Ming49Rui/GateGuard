@@ -16,6 +16,7 @@
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
+#include <bpf/bpf_core_read.h>
 
 char LICENSE[] SEC("license") = "GPL";
 
@@ -23,6 +24,11 @@ char LICENSE[] SEC("license") = "GPL";
 #define FMODE_WRITE 0x2
 #define PATH_MAX_LEN 256
 #define ACTION_WRITE 1
+
+// open(2) 访问模式（file_open 里 f_mode 可能未初始化，必须用 f_flags）
+#define O_ACCMODE 00000003
+#define O_WRONLY  00000001
+#define O_RDWR    00000002
 
 // ---- ABI v1.1 结构 ----
 struct gg_meta {
@@ -134,6 +140,22 @@ struct {
     __type(value, __u32);
 } gg_active SEC(".maps");
 
+// inode 白名单（文件对象标识，用于 file_permission —— bpf_d_path 在该 hook 不可用）
+struct gg_inode_key {
+    __u64 ino;      // inode 号
+    __u32 dev;      // 设备号（主次合并）
+    __u32 reserved;
+};
+
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 4096);
+    __type(key, struct gg_inode_key);
+    __type(value, __u32);
+} gg_inode SEC(".maps");
+
+
+
 static inline __u32 fnv1a32(const char *s, int len)
 {
     __u32 h = 2166136261u;
@@ -169,7 +191,9 @@ int BPF_PROG(file_open, struct file *file)
         return 0;
 
     // 2. 只处理写打开
-    if (!(file->f_mode & FMODE_WRITE))
+    //    file_open 钩子里 f_mode 可能尚未初始化，必须用 f_flags & O_ACCMODE
+    __u32 acc = file->f_flags & O_ACCMODE;
+    if (acc != O_WRONLY && acc != O_RDWR)
         return 0;
 
     // 3. 真实路径
@@ -197,10 +221,78 @@ int BPF_PROG(file_open, struct file *file)
     };
     struct gg_rule_val *rule = bpf_map_lookup_elem(rules_map, &rkey);
     if (rule && rule->allow == 1) {
-        bpf_printk("GateGuard: allow write-open on %s (ph=0x%x, gen=%u)\n", path, ph, slot);
         return 0;
     }
 
-    bpf_printk("GateGuard: deny write-open on %s (ph=0x%x, gen=%u)\n", path, ph, slot);
+    return -EPERM;
+}
+
+// ============================================================
+// file_permission 钩子（阶段 5：拦截已打开 fd 的写操作）
+//
+// file_open 只能拦「打开时」，拦不住：
+//   - 继承自父进程的已打开 fd
+//   - 打开后修改权限/挂载的路径
+// file_permission 在每次 read/write 系统调用时触发，
+// 能覆盖这些场景。
+//
+// mask 取值（include/linux/fs.h）：
+//   MAY_READ=0x4, MAY_WRITE=0x2, MAY_EXEC=0x1, MAY_APPEND=0x10
+// ============================================================
+#define MAY_WRITE 0x2
+#define MAY_APPEND 0x10
+
+SEC("lsm/file_permission")
+int BPF_PROG(file_permission, struct file *file, int mask)
+{
+    __u32 zero = 0;
+
+    // 只关心写意图
+    if (!(mask & (MAY_WRITE | MAY_APPEND)))
+        return 0;
+
+    // 活跃代槽位
+    __u32 *slot_p = bpf_map_lookup_elem(&gg_active, &zero);
+    if (!slot_p)
+        return 0;
+    __u32 slot = *slot_p;
+    if (slot > 1)
+        return -EPERM;
+
+    // 目标 cgroup
+    void *target_map = bpf_map_lookup_elem(&gen_target, &slot);
+    if (!target_map)
+        return 0;
+    __u64 *reg_cgid = bpf_map_lookup_elem(target_map, &zero);
+    __u64 cur_cgid = bpf_get_current_cgroup_id();
+    if (!reg_cgid || *reg_cgid != cur_cgid)
+        return 0;
+
+    // scope
+    void *scope_map = bpf_map_lookup_elem(&gen_scope, &slot);
+    if (!scope_map)
+        return 0;
+    struct gg_scope_key skey = { .subject_hash = 0, .resource_hash = 0 };
+    __u32 *in_scope = bpf_map_lookup_elem(scope_map, &skey);
+    if (!in_scope)
+        return 0;
+
+    // 用 inode + dev 标识文件对象（bpf_d_path 在 file_permission 不可用）
+    struct inode *in = BPF_CORE_READ(file, f_inode);
+    if (!in)
+        return 0;
+    struct gg_inode_key ikey = {
+        .ino = BPF_CORE_READ(in, i_ino),
+        .dev = (__u32)BPF_CORE_READ(in, i_sb, s_dev),
+        .reserved = 0,
+    };
+
+    // 在 inode 白名单中？在 → 允许
+    if (bpf_map_lookup_elem(&gg_inode, &ikey))
+        return 0;
+
+    // scope 内但不在 inode 白名单 → deny
+    bpf_printk("GateGuard: deny perm-write on ino=%llu dev=%u (gen=%u)\n",
+               ikey.ino, ikey.dev, slot);
     return -EPERM;
 }
