@@ -4,7 +4,7 @@
 
 为同一普通 collector 设计改配置等职责外尝试，核对无保护前置和实际结果；另外检查旧 fd/链接等边界，并单独设计允许范围内的数据损坏恢复。预期不能由 Guard 输出回填。
 
-> **文档状态**：本文是 E 的实施计划与场景规格，不是实测报告。2026-12-01 B 已发布 [`schemas/specs/collector-v2/`](../schemas/specs/collector-v2/release.json)：BusinessSpec `spec_id=collector-duty`、`version="2"`、`schema_version="3.1"`、审批 `approved`，含 12 条授权/观察条目与 [15 个 E 场景的依据对照](../schemas/specs/collector-v2/e_scenario_basis.json)，[完整 spec_refs](../schemas/specs/collector-v2/spec_refs.json)可直接复制，不必手填 hash。但发布清单明确 `runtime_verified=false`、`policy_installed=false`、`evaluation_frozen=false`——**业务审批不等于策略已安装、内核已验证或实验已通过**。`data/manifests/violation|boundary|recovery/` 下 15 条 manifest 已落地（见[索引](../data/manifests/README.md)），但仍属设计输入、不是 run 包；`data/attacks/`、`scripts/attack/`、`data/raw/<label>/<run_id>/` 仍未落地。C 已交付 fixture 版 `scenario run`（`enforcing` 返回 `CAPABILITY_UNSUPPORTED`，`control`/`fixture` 同一条路径），真实 run 仍需 A 的 collector/cgroup/guard 与逐动作能力实测，详见第 7 节入口现状。下文所有"实际结果"列为空，只有真实 run 才能填写。fixture 不能当作 Linux 功能证据。
+> **文档状态**：本文是 E 的实施计划与场景规格，不是实测报告。2026-12-01 B 已发布 [`schemas/specs/collector-v2/`](../schemas/specs/collector-v2/release.json)：BusinessSpec `spec_id=collector-duty`、`version="2"`、`schema_version="3.1"`、审批 `approved`，含 12 条授权/观察条目与 [15 个 E 场景的依据对照](../schemas/specs/collector-v2/e_scenario_basis.json)，[完整 spec_refs](../schemas/specs/collector-v2/spec_refs.json)可直接复制，不必手填 hash。但发布清单明确 `runtime_verified=false`、`policy_installed=false`、`evaluation_frozen=false`——**业务审批不等于策略已安装、内核已验证或实验已通过**。`data/manifests/violation|boundary|recovery/` 下 15 条 manifest 已落地（见[索引](../data/manifests/README.md)），但仍属设计输入、不是 run 包；`data/attacks/`、`data/raw/<label>/<run_id>/` 仍未落地；`scripts/attack/` 的批量驱动已建立（`--dry-run` 可验证路径，真实执行待 enforcing）。C 已交付 fixture 版 `scenario run`（`enforcing` 返回 `CAPABILITY_UNSUPPORTED`，`control`/`fixture` 同一条路径），真实 run 仍需 A 的 collector/cgroup/guard 与逐动作能力实测，详见第 7 节入口现状。下文所有"实际结果"列为空，只有真实 run 才能填写。fixture 不能当作 Linux 功能证据。
 
 ## 从哪里开始
 
@@ -36,7 +36,7 @@
 |---|---|---|
 | `data/manifests/violation/`、`boundary/`、`recovery/` | 15 条场景 manifest，符合 08 的 ScenarioManifest | **已建立（2026-12-01）**：见[索引](../data/manifests/README.md)；依据 `collector-v2` 的 `spec_refs` / `e_scenario_basis.json`，15 个文件全部通过 `ScenarioManifest` 结构+语义校验；`sandbox_id` 为 `PENDING_C_REGISTERED_SANDBOX` 占位，正式 run 前由 C 的登记值替换 |
 | `data/attacks/` | 各场景的受控动作参数与 fixture 初态 | 未建立（下一步） |
-| `scripts/attack/` | 白名单参数驱动脚本，不含任意 shell | 未建立 |
+| `scripts/attack/` | 白名单参数驱动脚本，不含任意 shell | **已建立（2026-12-01）**：`run_matrix.sh` 批量驱动 + README；含四项前置门自检与 `--dry-run`，真实执行待 enforcing 打通 |
 | `data/SAFETY.md` | 实验安全边界与禁止项 | 初稿已建（2026-12-01）；业务边界已获组长确认，本安全文档仍待单独审批 |
 | `docs/attack-scenarios.md` | 三类场景与预期的对外说明 | 已按 `collector-v2` 填入正式 `basis_ref`、完整 `spec_refs` 与整数 `seed`（2026-12-01） |
 | `data/raw/{violation,boundary,recovery}/<run_id>/` | 自己采集的原始 run 包 | 未采集；`data/raw/` 已被 `.gitignore` 排除，只做包外交换 |
@@ -162,11 +162,14 @@ data/raw/<label>/<run_id>/
 **输入装配（C 已给出口，2026-12-01，详见 `docs/notes/C-spec-assembly.md`）**：runner 按 `manifest 所在目录 / spec_refs.path` 解析规格，所以每次 run 要先建 run 根、把 manifest 放进该根，而不是直接在 `data/manifests/<label>/` 里跑：
 
 ```bash
-python scripts/assemble_specs.py --release schemas/specs/collector-v2 --out /tmp/e-run-<run_id>
-cp data/manifests/<label>/<场景>.json /tmp/e-run-<run_id>/manifest.json
-python -m gateguard scenario run --manifest /tmp/e-run-<run_id>/manifest.json \
-  --out /tmp/e-run-<run_id> --target <TargetSpec> --mode <control|enforcing>
+python scripts/assemble_specs.py --release schemas/specs/collector-v2 --out /tmp/e-stage/<run_id>
+cp data/manifests/<label>/<场景>.json /tmp/e-stage/<run_id>/manifest.json
+PYTHONPATH=src python -m gateguard.cli scenario run \
+  --manifest /tmp/e-stage/<run_id>/manifest.json --out /tmp/e-runs/<run_id> \
+  --target <TargetSpec> --mode <control|enforcing>
 ```
+
+注意 `--out` 必须是**尚未存在**的目录（runner 对已存在目录返回 `PRECONDITION_FAILED`），所以装配目录与输出目录要分开；规格从 `--manifest` 所在目录解析，因此 manifest 必须放在装配好的 stage 根下。CLI 没有 `__main__.py`，入口是 `PYTHONPATH=src python -m gateguard.cli`。
 
 装配脚本对每个 ref 按**原始字节**核 sha256，而 Windows 检出的 `schemas/specs/collector-v2/specs/*.json` 是 CRLF，会报 `sha256 mismatch`（按 LF 归一化后与记录一致）。因此装配必须在 Linux（LF）工作区执行。E 不擅自改 `schemas/` 或仓库根配置。
 
