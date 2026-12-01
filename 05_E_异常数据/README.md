@@ -35,8 +35,8 @@
 | `data/manifests/violation/`、`boundary/`、`recovery/` | 场景清单，符合 08 的 ScenarioManifest | 未建立，见第 4 节设计 |
 | `data/attacks/` | 各场景的受控动作参数与 fixture 初态 | 未建立 |
 | `scripts/attack/` | 白名单参数驱动脚本，不含任意 shell | 未建立 |
-| `data/SAFETY.md` | 实验安全边界与禁止项 | 未建立 |
-| `docs/attack-scenarios.md` | 三类场景与预期的对外说明 | 未建立 |
+| `data/SAFETY.md` | 实验安全边界与禁止项 | 初稿已建（2026-12-01），待组长审批 |
+| `docs/attack-scenarios.md` | 三类场景与预期的对外说明 | 初稿已建（2026-12-01），含 manifest 样例；待 E0 补 basis_ref |
 | `data/raw/{violation,boundary,recovery}/<run_id>/` | 自己采集的原始 run 包 | 未采集；`data/raw/` 已被 `.gitignore` 排除，只做包外交换 |
 | `docs/handoffs/E.md` | 交接记录 | 未建立 |
 
