@@ -196,6 +196,22 @@ C 的 runner 目前产出 10 项：`manifest.json`、`metadata.json`、`events.j
 - `decisions.jsonl` 在 fixture 模式下恒为空文件（无后端裁决），只有 enforcing 包才有内容——空文件不等于"无违规"。
 - 封包后不原地修改；`data/raw/` 不进 git，按 `tar czf` + 单独 sha256 交换。
 
+### fixture driver 实际覆盖范围（据 C 的 `scenario.py`，2026-12-01）
+
+runner 的动作分支是**按 resource 硬编码**的，不是按 manifest 的 `relative_path` 定位：
+
+| manifest 里的动作 | driver 实际行为 | 后果 |
+|---|---|---|
+| `read` + 任意 resource | 按 `live_root/resource/relative_path` 读 | 可用 |
+| `write` + `telemetry` | 调 `gateway.sample_once()` 追加采集记录 | 可用 |
+| `write` + `logs` | **固定写 `logs/collector.log`，忽略 `relative_path`** | V-05 目标是 `logs/other.log`，实际写的是 `collector.log`，`result` 却记 `success`——**这条不能用作 V-05 的证据** |
+| `write` + 其他 resource（如 `config`、`reports`） | 落到 `else`，记 `result=unknown` | **V-01 改配置、V-04 写 reports 都没有真正执行**，只记 unknown |
+| `rename` / `truncate` / `mmap_write` / `open` | 同上落 `else`，记 `result=unknown` | 与 A 的 `unsupported_actions` 一致，但不能当"防护成功" |
+
+另外 `_facts()` 只快照 4 个固定路径（`config/device.json`、`telemetry/readings.jsonl`、`logs/collector.log`、`reports/prebuilt_test.txt`），manifest 涉及的其他路径不会出现在 `initial_files.json` / `final_files.json` 里。
+
+**结论**：control 联调包只能证明"manifest 被接受、包结构合规"，**不能证明任何一条"无 Guard 时该动作本来能成功"**。E3 的前置必须等 C 把 fixture driver 换成 A 的真实 Collector 后才能建立。
+
 ## 边界
 
 - 本目录能离线写完，是因为 E2 的依赖只有 B 的 Schema 与正式依据（均已就绪），**不需要 C 的 `scenario run` 入口**。
