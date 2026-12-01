@@ -1,6 +1,6 @@
 # data/SAFETY.md — E 受控异常场景的安全边界
 
-任务编号 **E**。文档版本 3.2（E 补充，2026-12-01）；正式数据 schema 3.1。本文约束 E 全部异常场景（violation / boundary / recovery）的准备与执行。违反任何一条的 run 不得进入交付包。字段与流程以 [08 契约](../GateGuard_Agent提示词/08_接口与数据契约.md)、[12 数据交接](../GateGuard_Agent提示词/12_DEF_数据生成采集与交接规范.md) 为准。
+任务编号 **E**。文档版本 3.2（E 补充，2026-12-01）；正式数据 schema 3.1。本文约束 E 全部异常场景（violation / boundary / recovery）的准备与执行。违反任何一条的 run 不得进入交付包。字段与流程以 [08 契约](../GateGuard_Agent提示词/08_接口与数据契约.md)、[12 数据交接](../GateGuard_Agent提示词/12_DEF_数据生成采集与交接规范.md)、[接口与协作规范 分发版 v1.0](../docs/GateGuard_接口与协作规范_分发版_v1.0.md) 为准；场景授权依据见 [给 E 的权限依据交接](../docs/E_权限依据交接.md)（`collector-v2`，业务审批 `approved`，不代表内核能力或实验已验收）。
 
 ## 1 允许操作的范围
 
@@ -16,6 +16,7 @@
 - 不直接运行 Linux 上游整套 selftests：R07 三个文件只作构造参考，须先由 A/C 审阅并改造为沙箱内子集，SPDX GPL-2.0 条件保留。
 - 不为让场景通过而关闭 AppArmor/SELinux、修改内核启动参数或封禁 Linux 账号。
 - 不在保护挂载之外的目录制造损坏；快照、策略与审计记录始终放在目标无法修改的位置。
+- 路径别名用例（B-08）首批只测域内 `telemetry/../config/device.json`；原草稿 `telemetry/../../config/device.json` 会越出 live 根，只作 source/参数记录，不在域外制造损坏或冒称覆盖。
 - 不原地修改已封包的原始 run；修正用新 run/新包并记录 supersedes 原因。
 
 ## 3 特权与升级
