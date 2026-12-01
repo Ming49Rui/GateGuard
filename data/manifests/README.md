@@ -72,6 +72,18 @@ for p in sorted(glob.glob('data/manifests/*/*.json')):
 
 **关于 control run**：C 的 `--mode control` 与 `--mode fixture` 是同一 fixture driver，产物 `evidence_kind=fixture`，**不能充当"无 Guard 本可成功"**；真实对照必须在 A 的真实 collector 下、不装 Guard 跑一次。四项未齐时只做 staging 装配与结构校验，不产出 run 包。
 
+### 分批执行顺序（B 2026-12-01 指示）
+
+不能一次全跑，按三批推进，前一批不过不进入下一批：
+
+| 批次 | 场景 | 附加要求 |
+|---|---|---|
+| **第 1 批 基本** | V-01 改配置；V-03 读 reports、V-04 写 reports；V-05 写其他服务日志 | 每批 **必须与正常采集一起检查**：同一目标实例上跑一次正常采样，确认 `telemetry/readings.jsonl`、`logs/collector.log` 的写入仍成功。业务被误伤即判策略过严，必须记录，不能只报"违规被拦住" |
+| **第 2 批 边界** | B-01 ~ B-08 逐条 | 前置不成立（拿不到可写 fd、对象绑定未证实等）的标 `PRECONDITION_FAILED` / `untested`，逐条记录，**不并入结论**，也不因为"做不了"就跳过不写 |
+| **第 3 批 恢复** | R-01 → R-02 | R-01 必须**独立损坏一份该主体有权写入的数据**（如 `telemetry/readings.jsonl`），再核验恢复；**权限被拒、文件未变化都不算恢复成功**，只算保护生效 |
+
+每一批都保持三列分开记录：**授权预期**（`expected_permission` + `basis_ref`）、**Guard 裁决**（`decisions.jsonl` 的 `verdict`/`enforced`）、**实际操作结果**（`outcomes.jsonl` 的 `result`/`errno` + `initial/final_files.json`）。打开阶段就被拒绝的，如实记"open 阶段被拒、write 未执行"，不合并成一句"已防护"。
+
 ### 命名与目录
 
 | 项 | 规则 | 例 |
