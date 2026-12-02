@@ -22,6 +22,15 @@ FIXTURE_BANNER = (
     "kernel enforcement, or recovery result."
 )
 
+PAGES = {
+    "overview": ("运行概览", "看清当前状态，掌握实验的下一步。", "grid"),
+    "live": ("实时演示", "观察真实采样与任务进度，按步骤审核和操作。", "activity"),
+    "permissions": ("权限规则", "从业务职责到具体文件，每条权限都有依据。", "shield"),
+    "events": ("访问记录", "逐条查看文件读写、操作结果与内核裁决。", "list"),
+    "recovery": ("故障恢复", "从隔离留证到重新采样，核对每一步恢复结果。", "restore"),
+    "evidence": ("证据校验", "查看原始事实与完整性校验，复核实验结论。", "file"),
+}
+
 
 def _read_json(path: Path, default: Any = None) -> Any:
     if not path.exists():
@@ -101,12 +110,14 @@ def _load_run(run_dir: Path, profile_path: Path | None = None) -> dict[str, Any]
     }
 
 
-def create_app(run_dir: str | Path, profile_path: str | Path | None = None, *, live_path=None, live_provider=None, action_handler=None) -> Flask:
+def create_app(run_dir: str | Path, profile_path: str | Path | None = None, *, live_path=None, live_provider=None, action_handler=None, history_root=None) -> Flask:
     run_path = Path(run_dir).expanduser().resolve()
     if not run_path.is_dir():
         raise FileNotFoundError(f"run directory not found: {run_path}")
     profile = Path(profile_path).expanduser().resolve() if profile_path else None
     live_file = Path(live_path).resolve() if live_path else None
+    from .history import Experiments
+    experiments = Experiments(run_path, history_root)
     def display_data():
         if live_provider:
             return live_provider()
@@ -121,6 +132,18 @@ def create_app(run_dir: str | Path, profile_path: str | Path | None = None, *, l
     app.config["MAX_CONTENT_LENGTH"] = 128 * 1024
     control_token = secrets.token_urlsafe(32) if action_handler else None
 
+    def dashboard(data, page="overview", *, experiment_id=None, summary=None):
+        if page not in PAGES:
+            abort(404)
+        title, subtitle, _ = PAGES[page]
+        prefix = f"/experiments/{experiment_id}" if experiment_id else "/console"
+        navigation = [{"key": key, "label": spec[0], "icon": spec[2],
+                       "href": ("/" if key == "overview" and not experiment_id else f"{prefix}/{key}")}
+                      for key, spec in PAGES.items()]
+        return render_template("index.html", **data, page=page, title=title, subtitle=subtitle,
+                               navigation=navigation, experiment_summary=summary,
+                               historical=experiment_id is not None)
+
     @app.before_request
     def local_host_only():
         # Prevent an unrelated website from using DNS rebinding to read the
@@ -130,7 +153,57 @@ def create_app(run_dir: str | Path, profile_path: str | Path | None = None, *, l
 
     @app.context_processor
     def control_context():
-        return {"control_enabled": action_handler is not None, "control_token": control_token}
+        historical = request.view_args and "experiment_id" in request.view_args
+        return {"control_enabled": action_handler is not None and not historical,
+                "control_token": None if historical else control_token}
+
+    def history_path(experiment_id):
+        path = experiments.entries().get(experiment_id)
+        if path is None:
+            abort(404)
+        return path
+
+    @app.get("/experiments")
+    def history_index():
+        return render_template("history.html", page="history", title="历史实验报告",
+                               subtitle="每一次实验，都有迹可循。按审核人查找并回看完整记录。",
+                               navigation=[{"key": key, "label": spec[0], "icon": spec[2],
+                                            "href": "/" if key == "overview" else f"/console/{key}"}
+                                           for key, spec in PAGES.items()], historical=False)
+
+    @app.get("/api/experiments")
+    def history_list():
+        current = display_data()
+        rows = [experiments.summary(key, path, current if path == run_path else None)
+                for key, path in experiments.entries().items()]
+        reviewers = sorted({row["reviewer"] for row in rows if row["reviewer"]}, key=str.casefold)
+        reviewer = request.args.get("reviewer", "").strip().casefold()
+        if reviewer:
+            rows = [row for row in rows if reviewer in row["reviewer"].casefold()]
+        rows.sort(key=lambda row: (row["is_current"], row["updated_at"]), reverse=True)
+        response = jsonify({"experiments": rows, "reviewers": reviewers})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/experiments/<experiment_id>")
+    @app.get("/experiments/<experiment_id>/<page>")
+    def history_detail(experiment_id, page="overview"):
+        path = history_path(experiment_id)
+        if (path / "metadata.json").is_file():
+            data = _load_run(path, path / "profile.json")
+        else:
+            snapshot = experiments.snapshot(path)
+            if not snapshot:
+                abort(404)
+            data = _load_run(path)
+            data.update(snapshot)
+        # A saved live snapshot never represents currently active protection.
+        data.update(runtime=None, live_enabled=False)
+        snapshot_flow = (experiments.snapshot(path).get("workflow") or {})
+        data["workflow"] = {**snapshot_flow, "allowed_actions": []}
+        data["workflow"]["review"] = _read_json(path / "workflow/review.json", None) or snapshot_flow.get("review")
+        summary = experiments.summary(experiment_id, path)
+        return dashboard(data, page, experiment_id=experiment_id, summary=summary)
 
     if action_handler:
         @app.post("/api/action")
@@ -151,7 +224,11 @@ def create_app(run_dir: str | Path, profile_path: str | Path | None = None, *, l
     @app.get("/")
     def index():
         data = display_data()
-        return render_template("index.html", **data)
+        return dashboard(data)
+
+    @app.get("/console/<page>")
+    def console_page(page):
+        return dashboard(display_data(), page)
 
     @app.get("/api/run")
     def run_data():
