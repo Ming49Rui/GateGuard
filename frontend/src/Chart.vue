@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { use, init, type ECharts } from 'echarts/core'
+import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import { LineChart } from 'echarts/charts'
+import { CanvasRenderer } from 'echarts/renderers'
+import { date, type Run } from './store'
+use([GridComponent,TooltipComponent,LegendComponent,LineChart,CanvasRenderer])
+const props = defineProps<{run?:Run}>()
+const node = ref<HTMLElement>()
+let chart:ECharts|undefined
+const observer = new ResizeObserver(()=>chart?.resize())
+function draw() {
+  const rows=props.run?.telemetry.slice(-100) || []
+  const measured=props.run?.dataset==='uci235'
+  if (!rows.length || !node.value) return
+  if (!chart) {
+    chart = init(node.value)
+    observer.observe(node.value)
+  }
+  chart.setOption({
+    animation:false, color:['#2467ef','#06aa9e'],
+    tooltip:{trigger:'axis',renderMode:'richText'}, legend:{top:6,icon:'circle',textStyle:{color:'#5d6e85'}},
+    grid:{left:6,right:6,top:52,bottom:7,containLabel:true},
+    xAxis:{type:'category',boundaryGap:false,data:rows.map(r=>measured?r.ts.slice(11,16):date(r.ts,true)),axisTick:{show:false},axisLine:{show:false},axisLabel:{color:'#8695aa',hideOverlap:true}},
+    yAxis:(measured?[0]:[0,1]).map(i=>({type:'value',scale:!measured,axisLabel:{color:'#8695aa'},splitLine:{show:!i,lineStyle:{color:'#e3eafa',type:'dashed'}}})),
+    series:measured?[
+      {type:'line',name:'平均有功功率 (kW)',areaStyle:{opacity:.08},symbol:'none',data:rows.map(r=>r.active_power_kw)},
+      {type:'line',name:'演示阈值 (kW)',lineStyle:{type:'dashed'},color:'#da871b',symbol:'none',data:rows.map(()=>3)}
+    ]:['电压 (V)','电流 (A)'].map((name,i)=>({type:'line',name,yAxisIndex:i,areaStyle:{opacity:.055},symbolSize:6,data:rows.map(r=>i?r.current_a:r.voltage_v)})),
+  },true)
+}
+onMounted(draw)
+watch(()=>props.run,draw,{flush:'post'})
+onBeforeUnmount(()=>{ observer.disconnect(); chart?.dispose() })
+</script>
+<template>
+  <article>
+    <div class="row"><h3>电力采样</h3><small>{{run?.dataset==='uci235'?'实测回放 · CET · 15 分钟均值':'合成输入 · 最近 60 条以内'}}</small></div>
+    <div v-show="run?.telemetry.length" ref="node" style="height:225px"></div>
+    <div v-if="!run?.telemetry.length" class="empty">暂无采样数据</div>
+  </article>
+</template>

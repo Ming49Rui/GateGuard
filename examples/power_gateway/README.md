@@ -4,7 +4,7 @@
 `telemetry/readings.jsonl` 和 `logs/collector.log`，提供 `health()`。
 
 首版只做一个 collector；reporter/maintainer、reports 服务暂不做。
-具体接口见 `docs/首版范围与后续扩展.md`、`docs/data-contract.md` 和 v1.0 规范。
+具体接口见 `docs/design/首版范围与后续扩展.md`、`docs/contracts/data-contract.md` 和 v1.0 规范。
 
 ## 预建文件（可信准备）
 
@@ -15,7 +15,7 @@
 # 在 VM 里，使用 D 的 pwr-n1-train-001 原型
 bash scripts/setup_live_tree.sh \
   --live-root /home/ubuntu/gg-sandbox/mnt/live \
-  --source '04_D_正常数据/data/inputs/pwr-n1-train-001/live'
+  --source 'data/inputs/pwr-n1-train-001/live'
 
 # 或创建一个只含默认配置的空树
 bash scripts/setup_live_tree.sh --live-root /tmp/gg-live
@@ -54,7 +54,7 @@ python -m gateguard.cli gateway health --root /tmp/gg-live
 
 ```bash
 PYTHONPATH=src python -m gateguard.cli scenario run \
-  --manifest '04_D_正常数据/data/manifests/normal/scenario-normal-startup-sampling.json' \
+  --manifest 'data/manifests/normal/scenario-normal-startup-sampling.json' \
   --out /tmp/c-run-001 \
   --target examples/power_gateway/target.json \
   --mode control

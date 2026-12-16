@@ -1,0 +1,9 @@
+# Keep Linux entry points runnable after a Windows checkout.
+*.sh text eol=lf
+*.service.in text eol=lf
+**/Makefile text eol=lf
+scripts/data/prepare_power.py text eol=lf
+
+# These packages include byte-level checksums.
+schemas/specs/** -text
+docs/presentation/** -text

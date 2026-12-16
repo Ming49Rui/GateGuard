@@ -1,0 +1,25 @@
+[Unit]
+Description=GateGuard isolated experiment runner
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=@REPO@
+Environment="PYTHONPATH=@REPO@/src" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONSAFEPATH=1
+ExecStart=/usr/bin/python3 -m gateguard.platform.runner --socket /run/gateguard-runner/runner.sock --state /var/lib/gateguard-runner --web-user gateguard-web --collector-user gateguard-collector
+RuntimeDirectory=gateguard-runner
+RuntimeDirectoryMode=0710
+UMask=0077
+PrivateTmp=true
+PrivateMounts=true
+NoNewPrivileges=true
+LimitMEMLOCK=infinity
+KillMode=mixed
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

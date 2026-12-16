@@ -15,6 +15,7 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=8"]
 remote = ["paramiko>=3.4,<6"]
+platform = ["flask-sock>=0.7,<1", "gunicorn>=23; sys_platform == 'linux'"]
 
 [project.scripts]
 gateguard = "gateguard.cli:main"

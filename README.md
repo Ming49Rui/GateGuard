@@ -4,9 +4,22 @@ GateGuard 是给 Linux 上的电力采集程序使用的文件访问限制与故
 
 先用一个例子说明：采集程序需要读设备配置、写采集数据，但不需要修改设备配置。我们先整理这份职责表，再根据实际访问整理规则，由 Linux 执行限制。如果程序在有权写入的数据文件里写坏了内容，则由管理员手动触发停服恢复，并检查恢复后能否继续采集、丢了多少正常记录。
 
-**首版以一个采集服务、一个保护挂载点、精确文件规则、基本读写限制、一个已检查的恢复快照、一次手动恢复，以及 CLI 和只读面板为交付范围。** 目录规则仍可离线研究，真实内核安装只接受精确规则。
+**首版以一个采集服务、一个保护挂载点、精确文件规则、基本读写限制、一个已检查的恢复快照、一次手动恢复，以及命令行、实时控制台和只读历史报告为交付范围。** 目录规则仍可离线研究，真实内核安装只接受精确规则。
 
 正式数据格式为 **schema 3.1**。首版单采集服务的完整流程已经真实联调：**正常读写采集 → F 标准化与质检 → B 精确规则学习 → 正常验证 → 人工审核 → 真实发布 → 独立测试与越权拦截 → 手动停服恢复 → 新进程重新采集 → 取回完整证据**。审核前保持观察模式，候选规则不会自动发布。电力数值为合成输入，文件读写、内核裁决与 Btrfs 恢复真实执行。
+
+## 从哪里开始
+
+| 目的 | 入口 |
+|---|---|
+| 了解业务和权限 | [项目设计](docs/design/项目介绍书.md) · [权限表](docs/B-permissions.md) · [正式规格](schemas/specs/collector-v2/release.json) |
+| 启动演示 | [部署说明](deploy/README.md) · [演示步骤](docs/presentation/GateGuard_PPT素材包/04_完整演示流程与逐步讲稿.md) |
+| 看核心代码 | [流程编排](src/gateguard/workflow.py) · [策略引擎](src/gateguard/policy/) · [内核程序](src/gateguard/bpf/) · [恢复](src/gateguard/linuxlab.py) · [控制台](src/gateguard/web/) |
+| 验证规则和数据 | [策略工具](scripts/policy/) · [数据工具](scripts/data/) · [正常输入](data/inputs/) · [实验场景](data/manifests/) · [自动化测试](tests/) |
+| 找设计资料 | [接口与数据契约](docs/contracts/) · [测试方案](docs/testing/) · [开发记录](docs/development/) · [开源参考](docs/design/开源参考与复用清单.md) |
+| 找示例和证据 | [独立示例](examples/) · [早期实测记录](evidence/) · [汇报素材](docs/presentation/GateGuard_PPT素材包/00_先读我.md) |
+
+原 A–F 目录已按功能合并。旧版任务说明和提示词可在 Git 提交 `6a8a1cc` 中查阅。历史交接文档中的路径和命令保留当时的写法，当前操作以本页为准。
 
 ## Windows 启动和操作
 
@@ -83,33 +96,21 @@ sudo env PYTHONPATH="$PWD/src" python3 -m gateguard workflow status --session "$
 
 `workflow run` 是完整流程入口；`lab run` 保留固定规则的低层回归入口。`mode set`、`scenario run` 和 `incident recover --execute` 已可通过 `--session <会话目录>` 接入同一运行会话。无会话时保留离线/计划行为，不对未知生产服务执行恢复。多服务、现场设备、root 对抗和未声明支持的文件操作仍不属于首版保证。面板提供 `/healthz`、`/api/run`，托管会话额外提供受保护的 `/api/action`。
 
-本机测试：`$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m pytest`。真实验收包是运行证据，不直接冒充满足训练/测试划分规范的 Dataset；D/E/F 的离线数据处理入口保持原有流程。
+本机测试：`$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m pytest`。真实验收包是运行证据，不直接冒充满足训练/测试划分规范的 Dataset；离线数据和验收记录分开保存。
 
 分发包入口：`python deploy/package_release.py --out artifacts/GateGuard-delivery.zip`，输出当前源码、已有真实验收证据和逐文件 SHA256 清单；排除虚拟环境、临时目录、磁盘镜像和凭据文件。接收者需要自行安装依赖。
 
-## 从这里阅读
+## 重新构建前的离线检查
 
-- [项目介绍书](GateGuard项目介绍书.md)：用具体例子解释问题、做法、价值与验收。
-- [首版范围与后续扩展](docs/首版范围与后续扩展.md)：当前必做项、四个阶段和将来可加的模块。
-- [00 协作入口](GateGuard_Agent提示词/00_协作入口与统一约定.md)：角色、文件所有权和交接顺序。
-- [08 接口与数据契约](GateGuard_Agent提示词/08_接口与数据契约.md)：schema 3.1、模型、API 和数据包。
-- [11 业务与权限依据](GateGuard_Agent提示词/11_业务依据_权限矩阵与研究边界.md)、[12 数据交接](GateGuard_Agent提示词/12_DEF_数据生成采集与交接规范.md)：权限从哪里来、D/E/F 怎样交数据。
-- [B 实施计划](02_B_策略引擎/B实施计划.md)、[组长运行指南](GateGuard_Agent提示词/10_组长_策略学习与验证指南.md)：先整理规则，再解释、编译和实际验证。
-- [环境说明](GateGuard_Agent提示词/09_Windows_Ubuntu实验与启动检查.md)、[开源参考](GateGuard_Agent提示词/07_开源参考与复用清单.md)、[F 工具衔接说明](docs/数据契约衔接说明.md)。
+在仓库根目录的 PowerShell 中使用已安装测试依赖的虚拟环境。以下命令无需连接 Ubuntu。
 
-## 谁做什么
+~~~powershell
+$env:PYTHONPATH = 'src'
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pytest
+& $python scripts/policy/validate_specs.py
+& $python scripts/policy/validate_install_contract.py
+& $python scripts/data/prepare_power.py verify
+~~~
 
-| 编号 | 入口 | 首版职责 |
-|---|---|---|
-| A | [01_A_系统构建](01_A_系统构建/README.md) | 真实访问采集、内核限制、目标进程控制 |
-| B | [02_B_策略引擎](02_B_策略引擎/README.md) | 岗位权限表、共同数据格式、精确/简单目录规则、解释与编译 |
-| C | [03_C_工程集成](03_C_工程集成/README.md) | 单个采集程序、统一命令、一次恢复、只读面板与集成 |
-| D | [04_D_正常数据](04_D_正常数据/README.md) | 小批有来源的输入、正常启动/采集/重启场景 |
-| E | [05_E_异常数据](05_E_异常数据/README.md) | 配置修改等职责外尝试、绕过边界检查、独立数据损坏实验 |
-| F | [06_F_数据整理](06_F_数据整理/README.md) | 数据质检、保留原始记录、分组划分与结果核验 |
-
-A/B/C 为三名参赛成员；D/E/F 是辅助任务编号。B 负责工具和方法，组长负责审核职责、规则和最终结论；组长为 A/B/C 之一。
-
-Windows 做离线整理和规则生成，Ubuntu 做真实访问、内核限制与恢复。先完成小批数据的整条流程，再扩大数据量。不要从电压值判断文件越权，不把被拒绝后未变化的文件当作恢复成功，也不把更少规则直接当作更安全。
-
-系统调用、内核访问检查、进程控制和文件系统恢复是项目主线。已有 Linux 机制是基础；项目特色要用规则来源、执行一致性和恢复证据说明。比赛提交、许可和实际贡献披露按当届要求核对，详见 00。
+[离线样例](data/fixtures/)只用于检验数据结构和规则逻辑。要检查安装、拦截和恢复，请按上文的 Ubuntu 流程执行。本地 `artifacts/` 目录保存历史实验和验收包，不随 Git 分发。`tmp/` 存放临时输出。

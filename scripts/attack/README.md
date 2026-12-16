@@ -1,6 +1,6 @@
 # scripts/attack/ — E 场景批量驱动
 
-任务编号 **E**。本目录只做一件事：把 `data/manifests/` 下 15 条场景按 E3/E4 的矩阵跑成 run 包。场景设计与预期在 [docs/attack-scenarios.md](../../docs/attack-scenarios.md)，manifest 索引与矩阵在 [data/manifests/README.md](../../data/manifests/README.md)。
+任务编号 **E**。本目录只做一件事：把 `data/manifests/` 下 15 条场景按 E3/E4 的矩阵跑成 run 包。场景设计与预期在 [docs/testing/attack-scenarios.md](../../docs/testing/attack-scenarios.md)，manifest 索引与矩阵在 [data/manifests/README.md](../../data/manifests/README.md)。
 
 ## 用法
 
@@ -58,7 +58,7 @@ python3 -m venv .venv && . .venv/bin/activate && pip install -U pip && pip insta
 python3 -m pytest -q                   # 预期全绿，先确认环境没问题
 
 # 1) 建 Btrfs 沙箱（需要 sudo），拿到 sandbox_id 与 live 根
-bash scripts/setup_sandbox.sh --source '04_D_正常数据/data/inputs/pwr-n1-train-001/live'
+bash scripts/setup_sandbox.sh --source 'data/inputs/pwr-n1-train-001/live'
 cat ~/gg-sandbox/baseline.json          # 记下 sandbox_id
 ls ~/gg-sandbox/mnt/live                # 应能看到 config/ telemetry/ logs/ reports/
 

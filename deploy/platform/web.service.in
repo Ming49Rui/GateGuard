@@ -1,0 +1,33 @@
+[Unit]
+Description=GateGuard private HTTPS console
+Requires=gateguard-platform-runner.service
+After=network-online.target gateguard-platform-runner.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gateguard-web
+Group=gateguard-web
+WorkingDirectory=@REPO@
+Environment="PYTHONPATH=@REPO@/src" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONSAFEPATH=1
+Environment=GG_STATE=/var/lib/gateguard-web GG_SOCKET=/run/gateguard-runner/runner.sock
+Environment=GG_HOST=@IP@ GG_PORT=@PORT@ GG_DIST=@REPO@/frontend/dist GG_SECURE=true
+ExecStart=@REPO@/venv/bin/python -m gunicorn --bind @IP@:@PORT@ --workers 1 --worker-class gthread --threads 16 --certfile @REPO@/tls/web.crt --keyfile @REPO@/tls/web.key "gateguard.platform.app:from_environment()"
+StateDirectory=gateguard-web
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

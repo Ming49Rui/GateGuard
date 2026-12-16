@@ -79,7 +79,8 @@ def _looks_like_target(value: Any) -> bool:
 class Gateway:
     """A tiny simulated collector rooted at a live_root or a plain path."""
 
-    def __init__(self, target_or_root: Any, device_id: str | None = None, max_age_s: float = 30.0):
+    def __init__(self, target_or_root: Any, device_id: str | None = None, max_age_s: float = 30.0, *, meter=None):
+        self.meter = meter
         if _looks_like_target(target_or_root):
             self.target = target_or_root
             launch_info = target_or_root["launch_info"]
@@ -236,6 +237,18 @@ class Gateway:
             if self.device_id and device_id != self.device_id:
                 continue
 
+            if device.get("bus") == "modbus-tcp":
+                if self.meter is None:
+                    raise ValueError("Modbus TCP requires a registered meter")
+                reading = self.meter.read(device["address"])
+                records.append({
+                    "schema_version": SCHEMA_VERSION, "record_id": f"rec-{uuid.uuid4().hex[:12]}",
+                    "source_time": utc_now(), "device_id": device_id,
+                    "source_type": "synthetic", **reading,
+                })
+                continue
+            if self.meter is not None:
+                raise ValueError("Registered TCP meter does not match configured bus")
             nominal = float(config.get("nominal_voltage_v", 220.0))
             phase = time.time() / 7.0 + index * 0.7
             voltage = nominal + 1.5 * math.sin(phase)

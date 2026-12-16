@@ -30,7 +30,13 @@
 #include <sys/sysmacros.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#ifdef GG_SHARED
+#include "shared.skel.h"
+#define SLOTS 6
+#else
 #include "guard.skel.h"
+#define SLOTS 2
+#endif
 #include "guard_audit.h"
 
 static void json_text(const char *s, size_t limit) {
@@ -78,7 +84,7 @@ struct gg_active_val { __u32 slot; __u32 reserved; __u64 install_epoch; };
 
 /* ---------------- 全局状态 ---------------- */
 static struct guard *skel = NULL;
-static int gens[2][NGEN];          /* 两代内层表 fd；-1 表示空 */
+static int gens[SLOTS][NGEN];          /* 两代内层表 fd；-1 表示空 */
 static __u32 active_slot = 0;
 static uint64_t active_epoch = 0;
 static __u32 current_mode = GG_MODE_LEARNING;
@@ -143,7 +149,8 @@ static int parse_bundle(const char *path)
         if (!strncmp(line, "EPOCH ", 6)) {
             /* 由命令参数给出，忽略文件内值 */
         } else if (!strncmp(line, "POLICY_VERSION ", 15)) {
-            snprintf(bundle_pv, sizeof(bundle_pv), "%s", line + 15);
+            if (strlen(line+15) > 31) { fclose(f); return -1; }
+            strcpy(bundle_pv, line+15);
         } else if (!strncmp(line, "GENERATION ", 11)) {
             errno = 0; char *end = NULL;
             unsigned long long g = strtoull(line + 11, &end, 10);
@@ -155,7 +162,8 @@ static int parse_bundle(const char *path)
             if (errno || end == line + 7 || *end || t == 0) { fclose(f); return -1; }
             bundle_target = t;
         } else if (!strncmp(line, "LIVE_ROOT ", 10)) {
-            snprintf(bundle_live_root, sizeof(bundle_live_root), "%s", line + 10);
+            if (strlen(line+10) >= sizeof(bundle_live_root)) { fclose(f); return -1; }
+            strcpy(bundle_live_root, line+10);
         } else if (!strncmp(line, "SCOPE_COUNT ", 12)) {
             declared_scope_count = atoi(line + 12);
         } else if (!strncmp(line, "RULE_COUNT ", 11)) {
@@ -174,7 +182,7 @@ static int parse_bundle(const char *path)
             size_t L = strlen(rel);
             if (L == 0 || L > 239) { fclose(f); return -1; }
             files[n_files].resource_hash = rh;
-            memcpy(files[n_files].rel, rel, L);
+            memcpy(files[n_files].rel, rel, L + 1);
             n_files++;
         } else if (!strncmp(line, "RULE ", 5)) {
             unsigned sh, rh, ph, act;
@@ -223,20 +231,27 @@ static int build_generation(int slot, char *err, size_t errlen)
     int *fds = gens[slot];
     close_gen(slot);
 
+#ifndef GG_SHARED
     fds[0] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_target", 4, 8, 1, NULL);
+#endif
     fds[1] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_meta", 4, 56, 1, NULL);
     fds[2] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_scope", sizeof(struct gg_scope_key),
                             sizeof(struct gg_scope_val), 4096, NULL);
     fds[3] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_rules", 16, 260, 4096, NULL);
     fds[4] = bpf_map_create(BPF_MAP_TYPE_HASH, "gg_inode", sizeof(struct gg_inode_key), 4, 4096, NULL);
     for (int i = 0; i < NGEN; i++) {
+#ifdef GG_SHARED
+        if (i == 0) continue; // one routing map for the entire bank
+#endif
         if (fds[i] < 0) { snprintf(err, errlen, "create_map_%d", i); return -1; }
     }
 
     __u32 zero = 0;
+#ifndef GG_SHARED
     __u64 cgid = (__u64)bundle_target;
     if (bpf_map_update_elem(fds[0], &zero, &cgid, BPF_ANY)) { snprintf(err, errlen, "target"); return -1; }
 
+#endif
     __u8 meta[56] = {0};
     __u32 abi = 1; memcpy(meta, &abi, 4);
     memcpy(meta + 8, &bundle_generation, 8);
@@ -282,6 +297,66 @@ static int build_generation(int slot, char *err, size_t errlen)
 }
 
 /* 把某槽的 5 个 fd 填入外层，并原子切换 */
+#ifdef GG_SHARED
+// One trusted supervisor, one group of three cgroups, one atomic commit.
+// Reuse of the inactive bank is serialized at worker barriers.
+static __u64 members[3];
+static int bound;
+
+static void clear_group(void)
+{
+    __u32 zero = 0;
+    if (bound && bpf_map_delete_elem(bpf_map__fd(skel->maps.gg_active), &zero)) {
+        reply("ERR clear"); return;
+    }
+    bound = 0;
+    for (__u32 s = 0; s < SLOTS; s++) {
+        struct bpf_map *maps[] = {skel->maps.gen_target, skel->maps.gen_meta,
+            skel->maps.gen_scope, skel->maps.gen_rules, skel->maps.gen_inode};
+        for (int i=0; i<NGEN; i++)
+            bpf_map_delete_elem(bpf_map__fd(maps[i]), &s);
+        close_gen(s);
+    }
+    reply("CLEARED");
+}
+
+static void install_group(const char *dir)
+{
+    __u32 bank = 1 - active_slot, zero = 0;
+    __u64 next[3];
+    static const char *roles[] = {"collector", "analyzer", "reporter"};
+    char err[64] = "invalid_bundle";
+    int routes = bpf_map_create(BPF_MAP_TYPE_HASH,"gg_routes",8,4,3,NULL);
+    if (routes < 0) { reply("GROUP_FAILED routes"); return; }
+    for (__u32 i=0; i<3; i++) {
+        __u32 slot = bank*3 + i;
+        char path[MAX_LINE], version[32];
+        snprintf(version,sizeof(version),"power-%s",roles[i]);
+        if (snprintf(path,sizeof(path),"%s/%s",dir,roles[i]) >= (int)sizeof(path)
+            || parse_bundle(path) || strcmp(bundle_pv, version) || n_scopes!=5 || n_files!=5
+            || (bound && members[i]!=bundle_target)) goto failed;
+        next[i] = bundle_target;
+        if (bpf_map_update_elem(routes,&next[i],&slot,BPF_NOEXIST)) goto failed;
+        if (build_generation(slot,err,sizeof(err))) goto failed;
+        if (bpf_map__update_elem(skel->maps.gen_meta,&slot,4,&gens[slot][1],4,BPF_ANY)
+            || bpf_map__update_elem(skel->maps.gen_scope,&slot,4,&gens[slot][2],4,BPF_ANY)
+            || bpf_map__update_elem(skel->maps.gen_rules,&slot,4,&gens[slot][3],4,BPF_ANY)
+            || bpf_map__update_elem(skel->maps.gen_inode,&slot,4,&gens[slot][4],4,BPF_ANY)) goto failed;
+    }
+    struct gg_active_val av = {.slot=bank, .install_epoch=active_epoch+1};
+    if (bpf_map__update_elem(skel->maps.gen_target,&bank,4,&routes,4,BPF_ANY)
+        || bpf_map_update_elem(bpf_map__fd(skel->maps.gg_active),&zero,&av,BPF_ANY)) goto failed;
+    memcpy(members,next,sizeof(next));
+    bound=1; active_slot=bank; active_epoch=av.install_epoch;
+    close(routes);
+    reply("GROUP_OK epoch=%llu bank=%u",(unsigned long long)active_epoch,bank);
+    return;
+failed:
+    close(routes);
+    for (int i=0; i<3; i++) close_gen(bank*3+i);
+    reply("GROUP_FAILED %s",err);
+}
+#else
 static int commit_generation(int slot, uint64_t epoch, char *err, size_t errlen)
 {
     __u32 s = (__u32)slot;
@@ -347,6 +422,7 @@ static void do_mode(const char *name)
     reply("MODE_OK enforced=%d mode=%s", got == GG_MODE_ENFORCING ? 1 : 0, mode_name(got));
 }
 
+#endif
 int main(int argc, char **argv)
 {
     if (!getenv("GG_BPF_DEBUG")) libbpf_set_print(NULL);
@@ -354,7 +430,7 @@ int main(int argc, char **argv)
     if (!skel) { reply("ERROR skeleton_load"); return 1; }
     struct ring_buffer *audit = ring_buffer__new(bpf_map__fd(skel->maps.gg_audit), audit_event, NULL, NULL);
     if (!audit) { guard__destroy(skel); return 1; }
-    for (int s = 0; s < 2; s++)
+    for (int s = 0; s < SLOTS; s++)
         for (int i = 0; i < NGEN; i++) gens[s][i] = -1;
 
     if (guard__attach(skel)) { reply("ERROR attach"); return 1; }
@@ -362,12 +438,24 @@ int main(int argc, char **argv)
     __u32 zero = 0, learn = GG_MODE_LEARNING;
     bpf_map__update_elem(skel->maps.gg_mode, &zero, 4, &learn, 4, BPF_ANY);
 
+#ifdef GG_SHARED
+    __u32 enforcing = GG_MODE_ENFORCING;
+    if (bpf_map_update_elem(bpf_map__fd(skel->maps.gg_mode),&zero,&enforcing,BPF_ANY))
+        return 1;
+    current_mode = enforcing;
+#endif
     reply("READY pid=%d", (int)getpid());
 
     char line[MAX_LINE];
     while (fgets(line, sizeof(line), stdin)) {
         line[strcspn(line, "\r\n")] = 0;
         if (line[0] == 0) continue;
+#ifdef GG_SHARED
+        if (!strncmp(line,"GROUP ",6)) {
+            install_group(line+6);
+        } else if (!strcmp(line,"CLEAR")) {
+            clear_group();
+#else
         if (!strncmp(line, "INSTALL ", 8)) {
             char path[MAX_LINE] = {0};
             unsigned long long ep = 0;
@@ -378,6 +466,7 @@ int main(int argc, char **argv)
             }
         } else if (!strncmp(line, "MODE ", 5)) {
             do_mode(line + 5);
+#endif
         } else if (!strcmp(line, "AUDIT")) {
             ring_buffer__consume(audit);
             __u64 lost=0; __u32 k=0;
@@ -394,7 +483,7 @@ int main(int argc, char **argv)
         }
     }
 
-    close_gen(0); close_gen(1);
+    for (int s = 0; s < SLOTS; s++) close_gen(s);
     ring_buffer__free(audit);
     guard__destroy(skel);
     free(rules); free(files);

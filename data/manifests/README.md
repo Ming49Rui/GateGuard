@@ -1,6 +1,8 @@
-# data/manifests/ — E 场景 manifest 索引
+# 实验场景索引
 
-任务编号 **E**，schema **3.1**。本目录是 [docs/attack-scenarios.md](../../docs/attack-scenarios.md) 第 2–4 节设计稿的落地输入，供 E3 起 control / enforcing run 使用。
+[正常采集](normal/README.md)包含四个样例。下文只说明另外 15 个越权、边界与恢复场景。
+
+任务编号 **E**，schema **3.1**。本目录是 [docs/testing/attack-scenarios.md](../../docs/testing/attack-scenarios.md) 第 2–4 节设计稿的落地输入，供 E3 起 control / enforcing run 使用。
 
 ## 状态：设计稿，不是 run 包，不是实测结果
 
@@ -14,7 +16,7 @@
 "sandbox_id": "PENDING_C_REGISTERED_SANDBOX"
 ```
 
-这是明确占位符。**正式 run 前必须由 C 的可信登记值替换**，不得沿用占位字串、也不得用 [`docs/attack-scenarios.md`](../../docs/attack-scenarios.md) 里的示例值 `e-sandbox-vm-01` 冒充已登记沙箱。此占位不影响 `ScenarioManifest` 结构校验（该字段只要求字符串）。
+这是明确占位符。**正式 run 前必须由 C 的可信登记值替换**，不得沿用占位字串、也不得用 [`docs/testing/attack-scenarios.md`](../../docs/testing/attack-scenarios.md) 里的示例值 `e-sandbox-vm-01` 冒充已登记沙箱。此占位不影响 `ScenarioManifest` 结构校验（该字段只要求字符串）。
 
 ## 文件清单（15 条，一场景一 manifest 一 operation）
 
@@ -36,7 +38,7 @@
 | recovery | `recovery/R-01-damaged-telemetry.json` | R-01 | write | allow |
 | recovery | `recovery/R-02-recovery-verify.json` | R-02 | read | allow |
 
-几处按 [B→E 修正说明](../../docs/notes/B-E-authorizations.md) 处理的地方：
+几处按 [B→E 修正说明](../../docs/contracts/scenario-basis.md) 处理的地方：
 
 - V-02 的 `open` 保持 `unspecified`，`requested_permission` 记在 `parameters` 内，不虚构"已拦住可写打开"。
 - B-05 的 `target_basis_ref` / `target_expected_permission` 放在 **`parameters`**，不是公共 manifest 的顶层字段；source/target 两端齐全，避开 F 的 `TARGET_PATH_MISSING`。
@@ -51,13 +53,13 @@
 PYTHONPATH=src python -c "
 import json, glob
 from gateguard.contracts import checked
-for p in sorted(glob.glob('data/manifests/*/*.json')):
+for p in sorted(p for group in ('boundary', 'recovery', 'violation') for p in glob.glob(f'data/manifests/{group}/*.json')):
     checked('ScenarioManifest', json.load(open(p, encoding='utf-8')))
     print('OK', p)
 "
 ```
 
-独立规格发布包另用 `PYTHONPATH=src python 02_B_策略引擎/validate_specs.py` 自检（预期 `passed`、12 授权、15 对照）。注意：发布目录只有规格，**不是 dataset，不能传给 `Dataset.validate`**。
+独立规格发布包另用 `PYTHONPATH=src python scripts/policy/validate_specs.py` 自检（预期 `passed`、12 授权、15 对照）。注意：发布目录只有规格，**不是 dataset，不能传给 `Dataset.validate`**。
 
 ## E3 / E4 执行清单
 
@@ -216,5 +218,5 @@ runner 的动作分支是**按 resource 硬编码**的，不是按 manifest 的 
 
 - 本目录能离线写完，是因为 E2 的依赖只有 B 的 Schema 与正式依据（均已就绪），**不需要 C 的 `scenario run` 入口**。
 - 但 E3 起跑 control / enforcing、E5 恢复，仍必须等 **C 的入口 / TargetSpec / 沙箱** 与 **A 的 Capabilities 实测**。没有工具就只交场景和 fixture，**绝不伪造 run**。
-- 下一步待建：`data/attacks/`（受控动作参数与 fixture 初态，由 C 的准备程序预建）、`docs/handoffs/E.md`（真实 run 后写）；`scripts/attack/` 已建立批量驱动，见其 README。
+- 下一步待建：`data/attacks/`（受控动作参数与 fixture 初态，由 C 的准备程序预建）、`docs/development/handoffs/E.md`（真实 run 后写）；`scripts/attack/` 已建立批量驱动，见其 README。
 - `data/raw/` 已被 `.gitignore` 排除，原始 run 包只做包外交换；封包时重新计算本包 `checksums.sha256`，不得拿发布包的校验和覆盖。

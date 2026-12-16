@@ -80,6 +80,7 @@ class Controller:
             "review": self.review, "receipts": self.receipts[-20:], "session_id": self.lab.run_id,
             "incident_id": self.lab.run_id + ":incident",
             "recovery_point_id": getattr(self.lab, "snapshot", {}).get("snapshot_id"),
+            "recovery_summary": getattr(self.lab, "recovery_summary", None),
             "binding_generation": getattr(self.lab, "bindings", {}).get("generation")}
 
     def receipt(self, cmd, status, message):
@@ -126,9 +127,13 @@ class Controller:
                     self.receipt(cmd, "completed", "已拒绝本次候选规则")
                     raise WorkflowStopped()
                 return cmd
-            if action == "recover" and time.monotonic() >= next_sample:
-                self.lab.operation("sample", label="waiting-for-recovery-request")
-                next_sample = time.monotonic() + 2
+            if action == "recover":
+                if self.lab.journal.fault():
+                    return None
+                if time.monotonic() >= next_sample:
+                    if not self.lab.confirm_sample():
+                        return None
+                    next_sample = time.monotonic() + 2
             self.lab.publish(phase, message, delay=False)
             time.sleep(.8)
         raise TimeoutError("等待操作超过 15 分钟，已停止本实验")
@@ -210,7 +215,11 @@ class WorkflowLab(Lab):
         return receipt
 
     def before_recovery(self):
-        cmd = self.controller.wait("recover", "awaiting_recovery", "限权验证通过、快照已建立；点击“损坏数据并恢复”继续")
+        cmd = self.controller.wait("recover", "awaiting_recovery", "正在核对采样完整性，发现异常将自动恢复。可注入一次隔离故障进行验证。")
+        if cmd is None:
+            self.controller.phase = "recovering"
+            self.controller.allowed = []
+            return False
         if cmd.get("incident_id", self.run_id + ":incident") != self.run_id + ":incident" or cmd.get("point_id", self.snapshot["snapshot_id"]) != self.snapshot["snapshot_id"]:
             raise ValueError("恢复请求与本次事故/快照不一致")
         self.recovery_command = cmd

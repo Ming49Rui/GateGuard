@@ -1,0 +1,37 @@
+{
+  "session_id": "linux-c97b67cb4059",
+  "input_kind": "synthetic",
+  "execution_kind": "real Linux file IO, BPF LSM and Btrfs recovery",
+  "state": "completed; guard unloaded",
+  "review": {
+    "candidate_sha256": "8997a0f9724ae99d522f889b4779e8a3e34ecb6ffeb1b17e9e15add4f2ac1499",
+    "reviewer": "和路遥",
+    "reviewed_at": "2026-12-01T17:57:01.808Z",
+    "kind": "human",
+    "note": "Operator approved the displayed exact candidate in this isolated session."
+  },
+  "event_count": 907,
+  "enforced_deny_records": 18,
+  "samples_produced": 119,
+  "file_integrity": {
+    "status": "ok",
+    "checked": 110,
+    "failed": []
+  },
+  "core_acceptance": {
+    "audit_lost": 0,
+    "cases_passed": 19,
+    "cases_total": 19,
+    "passed": true,
+    "recovery": "restored",
+    "runtime_scope": "isolated experiment, guard unloads when command exits"
+  },
+  "recovery": {
+    "outcome": "restored",
+    "rto_ms": 6469,
+    "rpo_ms": 218623,
+    "lost_legitimate_records": 71
+  },
+  "timing_note": "Includes deliberate presentation pauses; not a performance benchmark",
+  "scope": "Single collector, exact registered files, basic read/write, one manual recovery; not field equipment or root adversary coverage"
+}

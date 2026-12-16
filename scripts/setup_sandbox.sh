@@ -4,7 +4,7 @@
 #
 # Usage:
 #   bash scripts/setup_sandbox.sh
-#   bash scripts/setup_sandbox.sh --source '04_D_正常数据/data/inputs/pwr-n1-train-001/live'
+#   bash scripts/setup_sandbox.sh --source 'data/inputs/pwr-n1-train-001/live'
 #
 # It refuses to format an existing image with an invalid superblock; use a new
 # --sandbox-root instead of destroying an old experiment.

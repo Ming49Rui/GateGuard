@@ -5,6 +5,14 @@ deploy/generated/
 
 # Python and local editors
 .venv/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+frontend/.vite/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+.gateguard/
 venv/
 __pycache__/
 *.py[cod]
@@ -35,7 +43,7 @@ artifacts/
 *.db-wal
 *.db-shm
 
-# A 板块 BPF 编译产物（不入库）
+# BPF 编译产物（不入库）
 src/gateguard/bpf/*.bpf.o
 src/gateguard/bpf/*.skel.h
 src/gateguard/bpf/vmlinux.h
@@ -47,16 +55,17 @@ src/gateguard/collector/*.bpf.o
 src/gateguard/collector/*.skel.h
 src/gateguard/collector/libbpf.a
 src/gateguard/collector/collector_loader
-01_A_系统构建/demo3_hash_key/lsm
-01_A_系统构建/demo3_hash_key/*.bpf.o
-01_A_系统构建/demo3_hash_key/*.skel.h
-01_A_系统构建/demo3_hash_key/vmlinux.h
-01_A_系统构建/demo3_hash_key/libbpf.a
-01_A_系统构建/demo3_hash_key/libbpf.pc
-01_A_系统构建/demo3_hash_key/staticobjs/
+examples/bpf/*/lsm
+examples/bpf/*/*.bpf.o
+examples/bpf/*/*.skel.h
+examples/bpf/*/vmlinux.h
+examples/bpf/*/libbpf.a
+examples/bpf/*/libbpf.pc
+examples/bpf/*/staticobjs/
 src/gateguard/bpf/guard_loader_bundle
 src/gateguard/bpf/atomic_switch_test
 src/gateguard/bpf/.install_state.json
 src/gateguard/bpf/guard_daemon
+src/gateguard/bpf/guard_shared
 runs/
 src/gateguard/collector/vmlinux.h

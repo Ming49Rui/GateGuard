@@ -85,7 +85,7 @@ V-02 的特殊情况来自当前业务模型无法按 flags 区分同一个 open
 ```powershell
 $env:PYTHONPATH = Join-Path (Get-Location) 'src'
 $env:PYTHONUTF8 = '1'
-& '.\.venv\Scripts\python.exe' '02_B_策略引擎/validate_specs.py'
+& '.\.venv\Scripts\python.exe' 'scripts/policy/validate_specs.py'
 ```
 
 预期：status=passed、业务版本 2、12 个授权条目、15 个场景对照；同时列明未测 Linux/真实运行/恢复。退出 0 表示本发布包检查通过，退出 2 表示有错误；不会运行场景或改写发布包。

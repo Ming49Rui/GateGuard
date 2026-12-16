@@ -217,7 +217,7 @@ PY
 }
 
 total=0; ok=0; bad=0; skipped=0
-for manifest in "$ROOT_DIR"/data/manifests/*/*.json; do
+for manifest in "$ROOT_DIR"/data/manifests/{boundary,recovery,violation}/*.json; do
   [ -f "$manifest" ] || continue
   run_one "$manifest"
   case $? in

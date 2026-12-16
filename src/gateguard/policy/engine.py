@@ -140,6 +140,7 @@ class Policy:
             actions = sorted({i["row"]["operation"] for i in items})
             rule_id = "exact:" + digest(json_bytes([sid, rid, relative, actions]))[:20]
             sources = [{"run_id": i["row"]["run_id"], "normalized_id": i["row"]["normalized_id"],
+                        "operation": i["row"]["operation"],
                         "event_refs": i["row"]["source_event_refs"], "boundary_ids": i["boundary_ids"]} for i in items]
             rules.append({"rule_id": rule_id, "subject_id": sid,
                           "resource": {"resource_id": rid, "logical_root": data.resource_map[rid]["logical_root"],

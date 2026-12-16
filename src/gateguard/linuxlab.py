@@ -73,6 +73,69 @@ def records(live):
     return [json.loads(line) for line in (live / "telemetry/readings.jsonl").read_text().splitlines() if line]
 
 
+class SamplingJournal:
+    """Keep confirmed readings outside the worker's writable tree for this session."""
+    def __init__(self, root):
+        self.file = root / "telemetry/readings.jsonl"
+        self.raw = self.file.read_bytes()
+        self.rows = records(root)
+        self.ids = {r["record_id"] for r in self.rows}
+        if not self.rows or len(self.ids) != len(self.rows) or not self.raw.endswith(b"\n"):
+            raise ValueError("invalid initial sampling journal")
+
+    def fault(self):
+        if not stat.S_ISREG(self.file.lstat().st_mode):
+            raise RuntimeError("refuse non-regular telemetry file")
+        actual = self.file.read_bytes()
+        if actual == self.raw:
+            return None
+        return {"expected": digest(self.raw), "actual": digest(actual),
+                "confirmed": len(self.rows), "detected_at": utc_now()}
+
+    def confirm(self, rows):
+        ids = {r["record_id"] for r in rows}
+        if not rows or len(ids) != len(rows) or ids & self.ids:
+            raise ValueError("duplicate or empty sample")
+        suffix = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode()
+        if self.file.read_bytes() != self.raw + suffix:
+            return False
+        self.raw += suffix
+        self.rows.extend(rows)
+        self.ids.update(ids)
+        return True
+
+    def replay(self):
+        prefix = self.file.read_bytes()
+        if not self.raw.startswith(prefix) or not prefix.endswith(b"\n"):
+            raise RuntimeError("snapshot differs from confirmed sample prefix")
+        with self.file.open("ab") as out:
+            out.write(self.raw[len(prefix):])
+            out.flush()
+            os.fsync(out.fileno())
+        if self.fault():
+            raise RuntimeError("telemetry replay failed verification")
+
+
+def choose_point(points, journal, run_id, manifest_root):
+    rejected = []
+    for path, snap, truth in sorted(points, key=lambda p: p[1]["business_sequence"], reverse=True):
+        try:
+            checked("Snapshot", snap)
+            if (snap["run_id"] == run_id and snap["service_id"] == "collector"
+                    and snap["kind"] in ("baseline", "periodic") and snap["trust_status"] == "approved"
+                    and subvol_id(path) == snap["subvol_id"]
+                    and command("btrfs", "property", "get", "-ts", path, "ro").strip() == "ro=true"
+                    and digest((manifest_root / snap["manifest_ref"]["path"]).read_bytes()) == snap["manifest_hash"]
+                    and files_truth(path) == truth
+                    and records(path) == journal.rows[:snap["business_sequence"]]
+                    and journal.raw.startswith((path/"telemetry/readings.jsonl").read_bytes())):
+                return path, snap, truth, rejected
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            pass
+        rejected.append(snap["snapshot_id"])
+    raise RuntimeError("no trustworthy recovery point; live tree not replaced")
+
+
 def worker(live, cg, uid, gid):
     # Imports happen before dropping privileges; no shell or arbitrary code input.
     live, cg = Path(live), Path(cg)
@@ -202,6 +265,8 @@ class Lab:
 
     def publish(self, phase, message, **kwargs):
         if self.publisher:
+            if getattr(self, "recovery_summary", {}).get("state") == "detected":
+                kwargs["delay"] = False
             self.publisher.emit(phase, message, **kwargs)
 
     def save(self, name, data):
@@ -399,28 +464,60 @@ class Lab:
             self.freeze(False)
         self.save("initial_files.json", baseline_truth)
         self.publish("baseline", "已建立并检查只读恢复快照")
-        for _ in range(2):
-            if self.operation("sample", label="post-baseline-sampling")[0]["result"] != "success":
-                raise RuntimeError("post-baseline sampling failed")
-        self.before_recovery()
-        before_records = records(self.live)
-        before_ref = self.save("evidence/legitimate-before.json", before_records)
-        # This independent fault is injected by the trusted lab operator while
-        # worker is idle. It is not a claim that a denied write caused damage.
-        (self.live / "telemetry/readings.jsonl").write_text("invalid sample data\n")
-        self.save("damage_files.json", files_truth(self.live))
-        self.publish("damaged", "管理员注入独立数据损坏，即将停服恢复；不是被拒绝的写入造成损坏")
-        print("[3/5] independent data corruption injected; starting stop/restore", flush=True)
+        self.journal = SamplingJournal(self.live)
+        points = [(baseline, self.snapshot, baseline_truth)]
+        if self.journal.rows != baseline_records or not self.confirm_sample():
+            raise RuntimeError("unexpected data before periodic snapshot")
+        self.freeze(True)
+        try:
+            periodic = self.mount / "periodic"
+            command("btrfs", "subvolume", "snapshot", "-r", self.live, periodic)
+            truth = files_truth(periodic)
+            if any(truth[k] != baseline_truth[k] for k in ("config/device.json", "reports/prebuilt_test.txt")):
+                raise RuntimeError("protected files changed before periodic checkpoint")
+            if records(periodic) != self.journal.rows:
+                raise RuntimeError("checkpoint includes unconfirmed readings")
+            ref = self.save("evidence/periodic-manifest.json", truth)
+            now = utc_now()
+            self.snapshot = dict(self.snapshot, kind="periodic", snapshot_id=self.run_id+":periodic",
+                                 subvol_id=subvol_id(periodic), created_at=now,
+                                 approval=dict(self.snapshot["approval"], reviewed_at=now),
+                                 readonly=command("btrfs", "property", "get", "-ts", periodic, "ro").strip()=="ro=true",
+                                 manifest_hash=ref["sha256"], manifest_ref=ref,
+                                 business_sequence=len(self.journal.rows))
+            self.save("snapshot.json", checked("Snapshot", self.snapshot))
+            points.append((periodic, self.snapshot, truth))
+            self.save("evidence/points.json", [s for _, s, _ in points])
+        finally:
+            self.freeze(False)
+        self.recovery_summary = {"state": "watching", "points": 2}
+        if self.confirm_sample() and self.before_recovery() is not False:
+            # The button only injects an independent lab fault. Detection decides recovery.
+            if not self.journal.fault():
+                self.journal.file.write_text("invalid sample data\n")
+        fault = self.journal.fault()
+        if not fault:
+            raise RuntimeError("no confirmed integrity failure, refusing rollback")
         start, started_at = time.monotonic_ns(), utc_now()
+        self.save("evidence/integrity-failure.json", fault)
+        before_records = self.journal.rows
+        before_ref = self.save("evidence/legitimate-before.json", before_records)
+        self.save("damage_files.json", files_truth(self.live))
+        baseline, self.snapshot, baseline_truth, rejected = choose_point(points, self.journal, self.run_id, self.run)
+        baseline_records = records(baseline)
+        self.save("snapshot.json", self.snapshot)
+        self.recovery_summary.update(state="detected", point=self.snapshot["kind"], rejected=len(rejected),
+                                     confirmed=len(before_records), replayed=len(before_records)-len(baseline_records))
+        self.publish("damaged", "采样文件与已确认记录不一致，已选择校验通过的只读快照", delay=False)
         incident = Incident({"schema_version": "3.1", "contract_version": "B-recovery-1", "evidence_kind": "real",
-            "incident_id": self.run_id + ":incident", "run_id": self.run_id, "trigger_type": "manual_test", "trigger_event_id": None,
+            "incident_id": self.run_id + ":incident", "run_id": self.run_id, "trigger_type": "health_failure", "trigger_event_id": None,
             "service_id": "collector", "instance_id": self.instance, "state": "detected", "created_at": started_at,
             "updated_at": started_at, "evidence_refs": [before_ref], "recovery_point_id": self.snapshot["snapshot_id"], "error": None, "history": []})
         def step(state, note):
             nonlocal incident
             incident = incident.transition(state, at=utc_now(), note=note)
             self.save("incident.json", incident.to_dict())
-            self.publish(state, note)
+            self.publish(state, note, delay=False)
         step("isolating", "freeze dedicated worker cgroup")
         self.freeze(True); step("isolated", "kernel confirmed frozen=1")
         self.save("evidence/damaged.json", files_truth(self.live)); step("evidence_saved", "damage preserved")
@@ -437,6 +534,8 @@ class Lab:
         step("stopped", "populated=0, old process reaped, pipes closed")
         old_binding, old_instance = self.bindings, self.instance
         step("recovering", "restore only this newly-created lab live tree")
+        from .contracts.recovery import validate_recovery_point
+        validate_recovery_point(self.snapshot, incident)
         self.live.rename(self.mount / "damaged")
         command("btrfs", "subvolume", "snapshot", baseline, self.live)
         restored_truth = files_truth(self.live)
@@ -445,6 +544,8 @@ class Lab:
         file_ref = self.save("evidence/restored-before-start.json", restored_truth)
         if not content_ok or not metadata_ok:
             raise RuntimeError("restored file or metadata check failed")
+        self.journal.replay()
+        self.save("evidence/replayed.json", files_truth(self.live))
         new_generation = old_binding["generation"] + 1
         self.bind_install(new_generation); self.guard.set_mode("enforcing")
         install_name = f"install-{new_generation}.json"
@@ -460,6 +561,8 @@ class Lab:
         self.save("gateway-health.json", health)
         after_records = records(self.live); after_ref = self.save("evidence/legitimate-after.json", after_records)
         before_ids = {r["record_id"] for r in before_records}; after_ids = {r["record_id"] for r in after_records}
+        if after_records[:len(before_records)] != before_records or len(after_ids) != len(after_records):
+            raise RuntimeError("confirmed records changed during recovery")
         step("restored", "new instance produced a new sampling record under protection")
         def verification(detail, refs):
             return {"status": "passed", "detail": detail, "evidence_refs": refs}
@@ -484,7 +587,7 @@ class Lab:
                 "before_ref": before_ref, "after_ref": after_ref, "last_legitimate_at": last_at, "recovery_point_last_record_at": point_at},
             "rto_ms": (healthy-start)//1000000, "rpo_ms": delta.days*86400000 + delta.seconds*1000 + delta.microseconds//1000,
             "lost_legitimate_records": len(before_ids-after_ids), "lost_legitimate_bytes": None,
-            "outcome": "restored", "runtime_verified": True, "unchecked_items": ["Legitimate byte loss, xattrs and ACLs not measured; electrical inputs are synthetic; lab approval only.", "Live pauses, if enabled, are included in RTO; not a performance benchmark."], "error": None}
+            "outcome": "restored", "runtime_verified": True, "unchecked_items": ["Legitimate byte loss, xattrs and ACLs not measured; electrical inputs are synthetic; lab approval only.", "RTO starts at detection and excludes UI pacing. RPO measures the snapshot gap before journal replay."], "error": None}
         checked("RecoveryReport", report)
         raw_incident = incident.to_dict()
         raw_incident["updated_at"] = report["finished_at"]
@@ -498,6 +601,11 @@ class Lab:
         check, audit = self.operation("write", "config", "post-recovery-deny")
         cases.append({"mode": "enforcing-after-recovery", "operation": "write", "resource": "config",
             "passed": check["errno"] == 1 and any(a["enforced"] and a["denied"] for a in audit), "outcome": check})
+        if not cases[-1]["passed"]:
+            raise RuntimeError("post-recovery protection check failed")
+        self.recovery_summary.update(state="restored", rto_ms=report["rto_ms"],
+                                     lost=report["lost_legitimate_records"], generation=new_generation)
+        self.save("evidence/recovery-summary.json", self.recovery_summary)
         self._cases = cases
         deadline = time.monotonic() + self.live_seconds
         tick = 0
@@ -540,6 +648,14 @@ class Lab:
 
     def after_cases(self, mode):
         pass
+
+    def confirm_sample(self):
+        if self.journal.fault():
+            return False
+        result, _ = self.operation("sample", label="protected-journal-sampling")
+        if result["result"] != "success":
+            raise RuntimeError("protected journal sample failed")
+        return self.journal.confirm(result["value"])
 
     def before_recovery(self):
         """Workflow subclasses can require an explicit operator recovery request."""

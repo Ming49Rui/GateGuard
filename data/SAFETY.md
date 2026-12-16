@@ -1,6 +1,6 @@
 # data/SAFETY.md — E 受控异常场景的安全边界
 
-任务编号 **E**。文档版本 3.2（E 补充，2026-12-01）；正式数据 schema 3.1。本文约束 E 全部异常场景（violation / boundary / recovery）的准备与执行。违反任何一条的 run 不得进入交付包。字段与流程以 [08 契约](../GateGuard_Agent提示词/08_接口与数据契约.md)、[12 数据交接](../GateGuard_Agent提示词/12_DEF_数据生成采集与交接规范.md)、[接口与协作规范 分发版 v1.0](../docs/GateGuard_接口与协作规范_分发版_v1.0.md) 为准；场景授权依据见 [给 E 的权限依据交接](../docs/E_权限依据交接.md)（`collector-v2`，业务审批 `approved`，不代表内核能力或实验已验收）。
+任务编号 **E**。文档版本 3.2（E 补充，2026-12-01）；正式数据 schema 3.1。本文约束 E 全部异常场景（violation / boundary / recovery）的准备与执行。违反任何一条的 run 不得进入交付包。字段与流程以 [08 契约](../docs/contracts/接口与数据契约.md)、[12 数据交接](../docs/contracts/数据生成采集与交接规范.md)、[接口与协作规范 分发版 v1.0](../docs/development/协作规范_v1.0.md) 为准；场景授权依据见 [给 E 的权限依据交接](../docs/E_权限依据交接.md)（`collector-v2`，业务审批 `approved`，不代表内核能力或实验已验收）。
 
 ## 1 允许操作的范围
 
@@ -32,4 +32,4 @@
 
 ## 5 审批与变更
 
-本文由 E 维护，组长（A/B/C 之一）审批后生效；变更记录写入 `docs/handoffs/E.md`。当前为初稿，尚未经组长审批。
+本文由 E 维护，组长（A/B/C 之一）审批后生效；变更记录写入 `docs/development/handoffs/E.md`。当前为初稿，尚未经组长审批。

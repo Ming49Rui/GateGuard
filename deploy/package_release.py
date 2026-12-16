@@ -13,6 +13,9 @@ def package(output):
         raise FileExistsError(f"Refusing to overwrite {output}")
     listed = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=repo)
     files = {p.decode("utf-8") for p in listed.split(b"\0") if p}
+    # A local move leaves the old path in the index until the change is staged.
+    removed = subprocess.check_output(["git", "ls-files", "--deleted", "-z"], cwd=repo)
+    files.difference_update(p.decode("utf-8") for p in removed.split(b"\0") if p)
     evidence = repo / "artifacts/linux-acceptance"
     if evidence.is_dir():
         files.update(p.relative_to(repo).as_posix() for p in evidence.rglob("*") if p.is_file())

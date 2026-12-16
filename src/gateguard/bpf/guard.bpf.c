@@ -100,22 +100,36 @@ struct inner_rules_def {
     __type(value, struct gg_rule_val);
 };
 
-// ---- 外层双缓冲：每个 ARRAY_OF_MAPS 有 2 个槽位 ----
+// Two banks. Shared builds route each cgroup to one of three independent slots.
+#ifdef GG_SHARED
+#define GG_SLOTS 6
+#else
+#define GG_SLOTS 2
+#endif
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
-    __uint(max_entries, 2);
+    __uint(max_entries, GG_SLOTS);
     __type(key, __u32);
+#ifdef GG_SHARED
+    __array(values, struct {
+        __uint(type, BPF_MAP_TYPE_HASH);
+        __uint(max_entries, 3);
+        __type(key, __u64);
+        __type(value, __u32);
+    });
+#else
     __array(values, struct {
         __uint(type, BPF_MAP_TYPE_HASH);
         __uint(max_entries, 1);
         __type(key, __u32);
         __type(value, __u64);
     });
+#endif
 } gen_target SEC(".maps");
 
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
-    __uint(max_entries, 2);
+    __uint(max_entries, GG_SLOTS);
     __type(key, __u32);
     __array(values, struct {
         __uint(type, BPF_MAP_TYPE_HASH);
@@ -127,7 +141,7 @@ struct {
 
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
-    __uint(max_entries, 2);
+    __uint(max_entries, GG_SLOTS);
     __type(key, __u32);
     __array(values, struct {
         __uint(type, BPF_MAP_TYPE_HASH);
@@ -139,7 +153,7 @@ struct {
 
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
-    __uint(max_entries, 2);
+    __uint(max_entries, GG_SLOTS);
     __type(key, __u32);
     __array(values, struct {
         __uint(type, BPF_MAP_TYPE_HASH);
@@ -161,7 +175,11 @@ struct gg_active_val {
 };
 
 struct {
+#ifdef GG_SHARED
+    __uint(type, BPF_MAP_TYPE_HASH);
+#else
     __uint(type, BPF_MAP_TYPE_ARRAY);
+#endif
     __uint(max_entries, 1);
     __type(key, __u32);
     __type(value, struct gg_active_val);
@@ -203,7 +221,7 @@ struct gg_inode_key {
 // 换代后旧代的 inode 条目不再生效（不再有跨代残留的全局白名单）。
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY_OF_MAPS);
-    __uint(max_entries, 2);
+    __uint(max_entries, GG_SLOTS);
     __type(key, __u32);
     __array(values, struct {
         __uint(type, BPF_MAP_TYPE_HASH);
@@ -367,10 +385,20 @@ int BPF_PROG(file_open, struct file *file, int ret)
     void *target_map = bpf_map_lookup_elem(&gen_target, &slot);
     if (!target_map)
         return 0;
+#ifdef GG_SHARED
+    __u64 cgid = bpf_get_current_cgroup_id();
+    __u32 *route = bpf_map_lookup_elem(target_map, &cgid);
+    if (!route)
+        return 0;
+    slot = *route;
+    if (slot >= GG_SLOTS)
+        return -EPERM;
+#else
     __u64 *reg_cgid = bpf_map_lookup_elem(target_map, &zero);
     __u64 cur_cgid = bpf_get_current_cgroup_id();
     if (!reg_cgid || *reg_cgid != cur_cgid)
         return 0;
+#endif
 
     // 2. 判定访问动作
     //    file_open 钩子里 f_mode 可能尚未初始化，必须用 f_flags & O_ACCMODE
@@ -435,10 +463,20 @@ int BPF_PROG(file_permission, struct file *file, int mask, int ret)
     void *target_map = bpf_map_lookup_elem(&gen_target, &slot);
     if (!target_map)
         return 0;
+#ifdef GG_SHARED
+    __u64 cgid = bpf_get_current_cgroup_id();
+    __u32 *route = bpf_map_lookup_elem(target_map, &cgid);
+    if (!route)
+        return 0;
+    slot = *route;
+    if (slot >= GG_SLOTS)
+        return -EPERM;
+#else
     __u64 *reg_cgid = bpf_map_lookup_elem(target_map, &zero);
     __u64 cur_cgid = bpf_get_current_cgroup_id();
     if (!reg_cgid || *reg_cgid != cur_cgid)
         return 0;
+#endif
 
     char path[PATH_MAX_LEN] = {0};
     long len = bpf_path_d_path(&file->f_path, path, sizeof(path));
