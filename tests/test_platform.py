@@ -29,6 +29,61 @@ def setup(state, runner=None):
     return app, admin, login(app, "operator")
 
 
+def test_old_tab_cannot_receive_new_accounts_runs_or_start(tmp_path):
+    _, _, browser = setup(tmp_path)
+    login_result = browser.post("/api/login", json={"username":"chief", "password":PASSWORD})
+    assert login_result.status_code == 200
+    for res in (browser.get("/api/runs"), browser.post("/api/runs", json={})):
+        assert res.status_code == 403 and res.json["session_changed"]
+        assert "runs" not in res.json
+    browser.environ_base["HTTP_X_CSRF_TOKEN"] = login_result.json["csrf"]
+    assert "运维员" in browser.get("/api/runs").json["start_block"]
+
+
+def test_eligible_reviewers_are_live_and_never_include_owner(tmp_path):
+    app, admin, op = setup(tmp_path)
+    assert "运维员" in admin.get("/api/runs").json["start_block"]
+    assert admin.post("/api/runs", json={}).status_code == 409
+    assert not op.get("/api/runs").json["start_block"]
+    admin.post("/api/users", json=dict(username="second", password=PASSWORD, role="superooter"))
+    uid = next(u["id"] for u in admin.get("/api/users").json["users"] if u["username"]=="second")
+    path, body = start(admin)
+    def change(status):
+        assert admin.post(f"/api/users/{uid}", json={"status":status}).status_code == 200
+    change("disabled")
+    assert admin.post(path+"/submit",json=body).status_code == 409
+    change("active")
+    assert admin.post(path+"/submit",json=body).json["run"]["eligible_reviewers"] == ["second"]
+    change("disabled")
+    assert admin.get(path).json["run"]["eligible_reviewers"] == []
+    change("active")
+    assert login(app,"second").post(path+"/approve",json=body).status_code == 200
+
+
+def test_fault_demo_requires_named_admin_and_fixed_case(tmp_path):
+    class Broker:
+        def drill(self, kind):
+            return {"kind": kind}
+
+    broker = Broker()
+    app, other_admin, operator = setup(tmp_path, broker)
+    assert app.test_client().get("/api/drill").status_code == 401
+    for user in (operator, other_admin):
+        assert user.get("/api/drill").status_code == 403
+        assert user.post("/api/drill", json={"kind": "both"}).status_code == 403
+    state = tmp_path/"separate"
+    state.mkdir()
+    bootstrap_admin(state/"platform.sqlite3", "superrooter", PASSWORD)
+    admin = login(create_app(state, runner=broker), "superrooter")
+    assert admin.get("/api/drill").status_code == 200
+    for body in ({"kind":"both", "pid":1}, {"kind":"other"}, {}):
+        assert admin.post("/api/drill", json=body).status_code == 400
+    for kind in ("guard", "runner", "both"):
+        assert admin.post("/api/drill", json={"kind":kind}).json == {"kind":kind}
+    admin.environ_base.pop("HTTP_X_CSRF_TOKEN")
+    assert admin.post("/api/drill", json={"kind":"both"}).status_code == 403
+
+
 def start(c):
     r = c.post("/api/runs", json={})
     assert r.status_code == 201, r.json
@@ -66,6 +121,7 @@ def test_separate_actors_and_history(tmp_path):
 
 def test_admin_cannot_decide_own_request_and_changed_bytes_block_publication(tmp_path):
     _,admin,op=setup(tmp_path)
+    assert admin.post("/api/users",json=dict(username="second",password=PASSWORD,role="superooter")).status_code==201
     path,body=start(admin)
     assert admin.post(path+"/submit",json=body).status_code==200
     assert admin.post(path+"/approve",json=body).status_code==403
@@ -99,12 +155,20 @@ def test_linux_receipt_required(tmp_path):
     _,admin,op=setup(tmp_path,runner)
     path,_=start(op)
     body={"candidate_sha256":"a"*64}
+    assert admin.get("/api/runs").json["viewer_id"] != op.get("/api/runs").json["viewer_id"]
+    assert admin.get(path).json["run"]["allowed_actions"] == ["stop"]
+    assert op.get(path).json["run"]["allowed_actions"] == ["submit","stop"]
     assert op.post(path+"/submit",json=body).status_code==200
+    assert admin.get(path).json["run"]["allowed_actions"] == ["approve","reject","stop"]
     admin.post(path+"/approve",json=body)
+    assert admin.get(path).json["run"]["pending_action"] == "approve"
     assert admin.post(path+"/publish",json=body).status_code==403
     runner.data.update(phase="awaiting_publish",review=dict(**body,reviewer="chief",kind="human"),
                        receipts=[dict(request_id="approve",status="completed",message="ok")],
                        allowed_actions=["publish","stop"])
+    ready = admin.get(path).json["run"]
+    assert ready["pending_action"] is None and ready["allowed_actions"] == ["publish","stop"]
+    assert op.get(path).json["run"]["allowed_actions"] == ["stop"]
     assert admin.post(path+"/publish",json=body).status_code==200
     runner.data.update(phase="awaiting_recovery",runtime=dict(fresh=True,active=True,mode="enforcing"),
                        allowed_actions=["recover","stop"])

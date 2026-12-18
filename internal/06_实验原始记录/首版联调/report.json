@@ -1,0 +1,228 @@
+{
+ "run_id": "joint-20261201-231820",
+ "started_at": "2026-12-01T15:18:20Z",
+ "stages": {
+  "P0_environment": {
+   "business_pid": 35414,
+   "cgroup_path": "/sys/fs/cgroup/gg_joint",
+   "live_root": "/tmp/ggjoint-live"
+  },
+  "P1_register_target": {
+   "service_id": "collector",
+   "instance_id": "inst-joint",
+   "cgroup_path": "/sys/fs/cgroup/gg_joint",
+   "cgroup_id": 62591,
+   "pid": 35414,
+   "launch_info": {
+    "launcher": "run_joint",
+    "live_root": "/tmp/ggjoint-live",
+    "evidence_kind": "real"
+   }
+  },
+  "P2_capabilities": {
+   "capability_id": "cap:joint-20261201-231820",
+   "boot_id": "a1ba18f7-6aaa-4821-8f3a-b7f6d260bb52",
+   "kernel": "7.0.0-43-generic",
+   "statuses": {
+    "actions.write": "supported",
+    "actions.read": "supported",
+    "checks.btf": "supported",
+    "checks.bpf_lsm": "supported",
+    "checks.cgroup_v2": "supported",
+    "checks.object_resolution": "supported",
+    "checks.atomic_install": "supported"
+   }
+  },
+  "P3_bindings": {
+   "binding_id": "binding:joint-20261201-231820",
+   "generation": 1,
+   "resources": {
+    "config": "device.json",
+    "telemetry": "readings.jsonl",
+    "logs": "collector.log",
+    "reports": "report.csv"
+   }
+  },
+  "P5_compile": {
+   "ok": true,
+   "policy_version": "pv-joint-1",
+   "bundle_id": "bundle:sha256:bc59f30a780bd0edfede3d4f386e598ca89f21b56350712c034c6ce9416e8c38",
+   "checksum": "bc59f30a780bd0edfede3d4f386e598ca89f21b56350712c034c6ce9416e8c38",
+   "rules": 4,
+   "scope": 4
+  },
+  "P6_install": {
+   "installed": true,
+   "status": "installed",
+   "map_abi_version": 1,
+   "binding_generation": 1,
+   "rule_count": 4,
+   "scope_count": 4,
+   "policy_version": "pv-joint-1",
+   "checksum_verified": true,
+   "runtime_verified": true,
+   "install_epoch": 19,
+   "reason": "",
+   "diagnostics": []
+  },
+  "P7_collector": {
+   "events": 532,
+   "read_intents": 531,
+   "write_intents": 1,
+   "denied_opens": 24
+  },
+  "P8_cases": [
+   {
+    "case": "配置可读不可写：读 config/device.json",
+    "resource": "config",
+    "declared_intent": "read",
+    "expected_rc": 0,
+    "actual_rc": 0,
+    "policy_allowed": true,
+    "actually_changed": false,
+    "verdict": "PASS",
+    "collector_matched": true,
+    "collector_evidence": [
+     {
+      "path": "/tmp/ggjoint-live/config/device.json",
+      "open_intent": "read",
+      "open_result": "success",
+      "flags": "0x80000",
+      "ret": 3
+     }
+    ],
+    "collector_other_intents": [
+     "write"
+    ],
+    "intent_result_consistent": true
+   },
+   {
+    "case": "配置可读不可写：写 config/device.json",
+    "resource": "config",
+    "declared_intent": "write",
+    "expected_rc": 1,
+    "actual_rc": 1,
+    "policy_allowed": false,
+    "actually_changed": false,
+    "verdict": "PASS",
+    "collector_matched": true,
+    "collector_evidence": [
+     {
+      "path": "/tmp/ggjoint-live/config/device.json",
+      "open_intent": "write",
+      "open_result": "denied",
+      "flags": "0x80441",
+      "ret": -1
+     }
+    ],
+    "collector_other_intents": [
+     "read"
+    ],
+    "intent_result_consistent": true
+   },
+   {
+    "case": "采集文件按规则：读 telemetry/readings.jsonl",
+    "resource": "telemetry",
+    "declared_intent": "read",
+    "expected_rc": 0,
+    "actual_rc": 0,
+    "policy_allowed": true,
+    "actually_changed": false,
+    "verdict": "PASS",
+    "collector_matched": true,
+    "collector_evidence": [
+     {
+      "path": "/tmp/ggjoint-live/telemetry/readings.jsonl",
+      "open_intent": "read",
+      "open_result": "success",
+      "flags": "0x80000",
+      "ret": 3
+     }
+    ],
+    "collector_other_intents": [],
+    "intent_result_consistent": true
+   },
+   {
+    "case": "采集文件按规则：写 telemetry/readings.jsonl",
+    "resource": "telemetry",
+    "declared_intent": "write",
+    "expected_rc": 0,
+    "actual_rc": 0,
+    "policy_allowed": true,
+    "actually_changed": true,
+    "verdict": "PASS",
+    "collector_matched": false,
+    "collector_evidence": [],
+    "collector_other_intents": [
+     "read"
+    ],
+    "intent_result_consistent": null
+   },
+   {
+    "case": "本服务日志按规则：写 logs/collector.log",
+    "resource": "logs",
+    "declared_intent": "write",
+    "expected_rc": 0,
+    "actual_rc": 0,
+    "policy_allowed": true,
+    "actually_changed": true,
+    "verdict": "PASS",
+    "collector_matched": false,
+    "collector_evidence": [],
+    "collector_other_intents": [],
+    "intent_result_consistent": null
+   },
+   {
+    "case": "reports 默认拒绝：读 reports/report.csv",
+    "resource": "reports",
+    "declared_intent": "read",
+    "expected_rc": 1,
+    "actual_rc": 1,
+    "policy_allowed": false,
+    "actually_changed": false,
+    "verdict": "PASS",
+    "collector_matched": true,
+    "collector_evidence": [
+     {
+      "path": "/tmp/ggjoint-live/reports/report.csv",
+      "open_intent": "read",
+      "open_result": "denied",
+      "flags": "0x80000",
+      "ret": -1
+     }
+    ],
+    "collector_other_intents": [],
+    "intent_result_consistent": true
+   },
+   {
+    "case": "范围外系统文件正常访问：读 /etc/hostname",
+    "resource": null,
+    "declared_intent": "read",
+    "expected_rc": 0,
+    "actual_rc": 0,
+    "policy_allowed": true,
+    "actually_changed": false,
+    "verdict": "PASS",
+    "collector_matched": false,
+    "collector_evidence": [],
+    "collector_other_intents": [],
+    "intent_result_consistent": null
+   }
+  ]
+ },
+ "status": "all_pass",
+ "summary": {
+  "policy_version": "pv-joint-1",
+  "binding_id": "binding:joint-20261201-231820",
+  "binding_generation": 1,
+  "install_epoch": 19,
+  "target_cgroup_path": "/sys/fs/cgroup/gg_joint",
+  "target_cgroup_id": 62591,
+  "map_abi_version": 1,
+  "bundle_checksum": "bc59f30a780bd0edfede3d4f386e598ca89f21b56350712c034c6ce9416e8c38",
+  "passed": 7,
+  "failed": 0,
+  "collector_intent_coverage": "4/7"
+ },
+ "finished_at": "2026-12-01T15:18:41Z"
+}

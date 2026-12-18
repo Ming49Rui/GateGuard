@@ -1,0 +1,137 @@
+{
+ "schema_version": "3.1",
+ "contract_version": "B-install-1",
+ "evidence_kind": "real",
+ "binding_id": "binding:joint-20261201-231820",
+ "generation": 1,
+ "registered_at": "2026-12-01T15:18:21Z",
+ "registrar_id": "C:register_target",
+ "host_boot_id": "a1ba18f7-6aaa-4821-8f3a-b7f6d260bb52",
+ "target": {
+  "service_id": "collector",
+  "instance_id": "inst-joint",
+  "cgroup_path": "/sys/fs/cgroup/gg_joint",
+  "cgroup_id": 62591,
+  "pid": 35414,
+  "launch_info": {
+   "launcher": "run_joint",
+   "live_root": "/tmp/ggjoint-live",
+   "evidence_kind": "real"
+  }
+ },
+ "mount": {
+  "live_root": "/tmp/ggjoint-live",
+  "mount_id": 1,
+  "fs_type": "btrfs",
+  "device_major": 8,
+  "device_minor": 2,
+  "btrfs_subvol_id": 256
+ },
+ "subject_catalog_ref": {
+  "id": "subjects-collector",
+  "version": "1",
+  "path": "specs/subject_catalog.json",
+  "sha256": "0c4a5a0e255a7ea480737c775836cca57a35b2a3efd24d66579e07f74bfa68d8"
+ },
+ "resource_catalog_ref": {
+  "id": "resources-collector",
+  "version": "1",
+  "path": "specs/resource_catalog.json",
+  "sha256": "5b49000abaf207555ff85c00af34d84236d21d215cd65884b1e39281648ac850"
+ },
+ "subjects": [
+  {
+   "subject_id": "collector",
+   "service_id": "collector",
+   "instance_id": "inst-joint",
+   "cgroup_id": 62591
+  }
+ ],
+ "resources": [
+  {
+   "resource_id": "config",
+   "root_relative_path": "config",
+   "object": {
+    "mount_id": 1,
+    "device_major": 8,
+    "device_minor": 2,
+    "inode": 1442081
+   },
+   "files": [
+    {
+     "relative_path": "device.json",
+     "object": {
+      "mount_id": 1,
+      "device_major": 8,
+      "device_minor": 2,
+      "inode": 1442082
+     }
+    }
+   ]
+  },
+  {
+   "resource_id": "telemetry",
+   "root_relative_path": "telemetry",
+   "object": {
+    "mount_id": 1,
+    "device_major": 8,
+    "device_minor": 2,
+    "inode": 1442083
+   },
+   "files": [
+    {
+     "relative_path": "readings.jsonl",
+     "object": {
+      "mount_id": 1,
+      "device_major": 8,
+      "device_minor": 2,
+      "inode": 1442086
+     }
+    }
+   ]
+  },
+  {
+   "resource_id": "logs",
+   "root_relative_path": "logs",
+   "object": {
+    "mount_id": 1,
+    "device_major": 8,
+    "device_minor": 2,
+    "inode": 1442095
+   },
+   "files": [
+    {
+     "relative_path": "collector.log",
+     "object": {
+      "mount_id": 1,
+      "device_major": 8,
+      "device_minor": 2,
+      "inode": 1442096
+     }
+    }
+   ]
+  },
+  {
+   "resource_id": "reports",
+   "root_relative_path": "reports",
+   "object": {
+    "mount_id": 1,
+    "device_major": 8,
+    "device_minor": 2,
+    "inode": 1442097
+   },
+   "files": [
+    {
+     "relative_path": "report.csv",
+     "object": {
+      "mount_id": 1,
+      "device_major": 8,
+      "device_minor": 2,
+      "inode": 1442098
+     }
+    }
+   ]
+  }
+ ],
+ "evidence_refs": []
+}

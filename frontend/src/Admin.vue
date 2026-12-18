@@ -50,7 +50,7 @@ async function update(u:User,title:string,data:object){
   <AdvisorSettings v-if="!audit && store.admin"/>
   <article>
     <div class="row">
-      <h3>{{audit?'操作审计':'用户管理'}}</h3>
+      <h3>{{audit?'操作记录':'平台账号'}} · {{audit?rows.length:people.length}}</h3>
       <div class="controls">
         <input type="search" v-model="keyword" :placeholder="audit?'搜索用户、操作或详情':'搜索用户名'">
         <select v-if="!audit" v-model="filter" aria-label="账号状态"><option value="">全部状态</option><option v-for="(text,key) in statuses" :key="key" :value="key">{{text}}</option></select>

@@ -17,7 +17,7 @@
 ----------------------
 * 这里产生的一切都是 **fixture / synthetic**：没有 Ubuntu、没有内核、没有真实
   系统调用。run 包内 ``evidence_kind=fixture``、``metadata.notes`` 与
-  ``docs/testing/data-normal.md`` 都必须保留这一说明，不能当作真实 Linux 采集结果。
+  ``data/inputs/README.md`` 都必须保留这一说明，不能当作真实 Linux 采集结果。
 * 电力数值不提供权限真值；``device_id`` 不产生任何权限；电压异常不标成越权。
 * 上游输入不因规则效果不好而删改；缺测/非法记录按场景固定规则**保留并标记**。
 * 生成器只在目标目录不存在时写入；``--force`` 才覆盖已生成产物。
@@ -864,7 +864,7 @@ def build_run(scenario: dict[str, Any], inputs_root: Path, manifests_root: Path,
                   "空文件表示“已存在但还没有记录”，不是缺测或采集失败。"
                   f"输入={scenario['input_id']}；缺测/非法记录保留并标记（missing="
                   f"{quality_counts['missing']}, invalid={quality_counts['invalid']}）。"
-                  "场景与覆盖见 docs/testing/data-normal.md。"),
+                  "场景与覆盖见 data/inputs/README.md。"),
     }
     return {
         "run_id": scenario["run_id"],
@@ -911,9 +911,9 @@ def write_run(bundle: dict[str, Any], run_dir: Path, specs_source: Path) -> Path
     # 规格载荷、依据文档与源码归档随包交付，hash 由引用核验
     for name in SPEC_IDS:
         write_payload(run_dir / "specs" / f"{name}.json", (specs_source / f"{name}.json").read_bytes())
-    # 依据文档来自 docs/B-permissions.md；该文件在工作区是 CRLF，统一成 LF 后再入包
+    # 依据文档来自 docs/03_技术实现/B-permissions.md；该文件在工作区是 CRLF，统一成 LF 后再入包
     write_payload(run_dir / BASIS_DOC,
-                  (REPO / "docs" / "B-permissions.md").read_bytes().replace(b"\r\n", b"\n"))
+                  (REPO / "docs" / "03_技术实现" / "B-permissions.md").read_bytes().replace(b"\r\n", b"\n"))
     write_payload(run_dir / "source" / "prepare_power.py", Path(__file__).read_bytes())
     write_payload(run_dir / "inputs" / "readings.jsonl", bundle["input_jsonl"])
     write_payload(run_dir / "inputs" / "device.json", bundle["device"])
@@ -981,7 +981,7 @@ def build_bundle(scenario: dict[str, Any], inputs_root: Path, manifests_root: Pa
         write_payload(bundle_root / "specs" / f"{name}.json",
                       (manifests_root / "specs" / f"{name}.json").read_bytes())
     write_payload(bundle_root / BASIS_DOC,
-                  (REPO / "docs" / "B-permissions.md").read_bytes().replace(b"\r\n", b"\n"))
+                  (REPO / "docs" / "03_技术实现" / "B-permissions.md").read_bytes().replace(b"\r\n", b"\n"))
     # 只放电力输入：C 会把 inputs/ 下所有文件写进 input_refs
     write_payload(bundle_root / "inputs" / "readings.jsonl",
                   input_paths(scenario["input_id"], inputs_root)["jsonl"].read_bytes())

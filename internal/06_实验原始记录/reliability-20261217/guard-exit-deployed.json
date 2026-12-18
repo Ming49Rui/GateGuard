@@ -1,0 +1,51 @@
+{
+  "cases": [
+    {
+      "phase": "idle",
+      "pid": 5130,
+      "replacement": 5132,
+      "ready_ms": 3693.7,
+      "result": "ready",
+      "workers_removed": 0,
+      "cgroups_removed": 0
+    },
+    {
+      "phase": "awaiting_review",
+      "pid": 5132,
+      "replacement": 5134,
+      "ready_ms": 2331.3,
+      "result": "failed",
+      "workers_removed": 0,
+      "cgroups_removed": 0
+    },
+    {
+      "phase": "awaiting_publish",
+      "pid": 5134,
+      "replacement": 5136,
+      "ready_ms": 2206.2,
+      "result": "failed",
+      "workers_removed": 0,
+      "cgroups_removed": 0
+    },
+    {
+      "phase": "testing",
+      "pid": 5136,
+      "replacement": 5142,
+      "ready_ms": 2682.7,
+      "result": "failed",
+      "workers_removed": 3,
+      "cgroups_removed": 3
+    }
+  ],
+  "fresh_run": {
+    "audit_lost": 0,
+    "blocked": 3,
+    "events": 789,
+    "operations": 0,
+    "samples": 96
+  },
+  "previous_failures": 3,
+  "fresh_review": "gg-acceptance",
+  "self_approval_http": 403,
+  "kernel": "7.0.0-44-generic"
+}

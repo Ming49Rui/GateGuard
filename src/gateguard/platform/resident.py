@@ -4,8 +4,87 @@ import json
 import os
 from pathlib import Path
 import select
+import re
+import uuid
+import socket
 import subprocess
 import time
+
+
+def group_path(token, role):
+    from .power_policy import POLICY
+    if not re.fullmatch("[0-9a-f]{32}", token) or role not in POLICY:
+        raise ValueError("invalid power group")
+    return Path("/sys/fs/cgroup") / f"gg-shared-{token}-{role}"
+
+
+class Protection:
+    """A private per-experiment bpffs lease. Never sweep unrelated pins or groups."""
+
+    def __init__(self, state, run_id, token):
+        if not all(re.fullmatch("[0-9a-f]{32}", s) for s in (run_id, token)):
+            raise ValueError("invalid protection record")
+        self.marker = state / "active-power.json"
+        self.folder = Path("/sys/fs/bpf") / ("gg-power-" + token)
+        self.run_id, self.token = run_id, token
+
+    @classmethod
+    def pending(cls, state):
+        try:
+            record = json.loads((state / "active-power.json").read_bytes())
+        except FileNotFoundError:
+            return None
+        return cls(state, record["run_id"], record["token"])
+
+    @classmethod
+    def begin(cls, state, run_id, links):
+        import ctypes
+        from ..live import atomic_json
+        if len(links) != 2 or cls.pending(state):
+            raise RuntimeError("incomplete links or pending cleanup")
+        pin = ctypes.CDLL("libbpf.so.1", use_errno=True).bpf_obj_pin
+        pin.argtypes = (ctypes.c_int, ctypes.c_char_p)
+        lease = cls(state, run_id, uuid.uuid4().hex)
+        atomic_json(lease.marker, dict(run_id=run_id, token=lease.token))
+        try:
+            lease.folder.mkdir(mode=0o700)
+            for i, fd in enumerate(links):
+                if pin(fd, os.fsencode(lease.folder / str(i))) != 0:
+                    err = ctypes.get_errno()
+                    raise OSError(err, os.strerror(err))
+        except BaseException:
+            lease.finish()
+            raise
+        return lease
+
+    def drain(self):
+        from .power_policy import POLICY
+        # Workers move outside the systemd unit. Kill by exact private cgroup, never by old PID.
+        for role in POLICY:
+            cg = group_path(self.token, role)
+            try:
+                if (cg / "cgroup.procs").read_text().strip():
+                    with (cg / "cgroup.kill").open("w") as sink:
+                        sink.write("1")
+                deadline = time.monotonic() + 5
+                while "populated 1" in (cg / "cgroup.events").read_text():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"busy power group {cg.name}")
+                    time.sleep(.025)
+                cg.rmdir()
+            except FileNotFoundError:
+                if cg.exists():
+                    raise
+
+    def finish(self):
+        self.drain()
+        for i in range(2):
+            (self.folder / str(i)).unlink(missing_ok=True)
+        try:
+            self.folder.rmdir()
+        except FileNotFoundError:
+            pass
+        self.marker.unlink()
 
 
 class Channel:
@@ -67,14 +146,26 @@ class Channel:
 class Resident(Channel):
     def __init__(self):
         binary = Path(__file__).resolve().parents[1]/"bpf/guard_shared"
-        proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
-        self.proc = proc
-        super().__init__(proc.pid, proc.stdin.fileno(), proc.stdout.fileno())
-        try:
-            self.request(None, f"READY pid={proc.pid}")
-        except BaseException:
-            self.close()
-            raise
+        self.links = []
+        rx, tx = socket.socketpair()
+        with rx, tx:
+            fd = tx.fileno()
+            proc = subprocess.Popen([binary, str(fd)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    bufsize=0, pass_fds=(fd,))
+            tx.close()
+            self.proc = proc
+            super().__init__(proc.pid, proc.stdin.fileno(), proc.stdout.fileno())
+            try:
+                rx.settimeout(12)
+                marker, self.links, flags, _ = socket.recv_fds(rx, 1, 2, socket.MSG_CMSG_CLOEXEC)
+                if marker != b"G" or len(self.links) != 2 or flags & socket.MSG_CTRUNC:
+                    raise RuntimeError("kernel link transfer failed")
+                for link in self.links:
+                    os.set_inheritable(link, False)
+                self.request(None, f"READY pid={proc.pid}")
+            except BaseException:
+                self.close()
+                raise
 
     def close(self):
         self.proc.stdin.close()
@@ -84,6 +175,8 @@ class Resident(Channel):
             self.proc.kill()
             self.proc.wait()
         self.proc.stdout.close()
+        while self.links:
+            os.close(self.links.pop())
 
 
 @contextmanager

@@ -1,0 +1,86 @@
+{
+ "schema_version": "3.1",
+ "contract_version": "B-install-1",
+ "evidence_kind": "real",
+ "profile_ref": {
+  "id": "profile:joint-20261201-231820",
+  "version": "pv-joint-1",
+  "path": "profile.json",
+  "sha256": "d21c801f87e0cc08e5686d708f47f23e4f8e08dfa816c036b33233539c5161fc"
+ },
+ "policy_version": "pv-joint-1",
+ "service_id": "collector",
+ "instance_id": "inst-joint",
+ "capability_id": "cap:joint-20261201-231820",
+ "capabilities_ref": {
+  "id": "cap:joint-20261201-231820",
+  "version": "B-install-1",
+  "path": "capabilities.json",
+  "sha256": "b57879a076ecdd7ff0ba40b5eb630d91535e7b4912ee881208220fed9624b2b2"
+ },
+ "binding_id": "binding:joint-20261201-231820",
+ "binding_generation": 1,
+ "bindings_ref": {
+  "id": "binding:joint-20261201-231820",
+  "version": "1",
+  "path": "bindings.json",
+  "sha256": "8060f294de78de42e9054fdcd80f1a6ab5ff8be743c1ff5f4c065f20f17a2315"
+ },
+ "backend": "bpf_lsm",
+ "map_abi_version": 1,
+ "scope": [
+  {
+   "subject_id": "collector",
+   "resource_id": "config"
+  },
+  {
+   "subject_id": "collector",
+   "resource_id": "logs"
+  },
+  {
+   "subject_id": "collector",
+   "resource_id": "reports"
+  },
+  {
+   "subject_id": "collector",
+   "resource_id": "telemetry"
+  }
+ ],
+ "rules": [
+  {
+   "rule_id": "exact:config-read",
+   "subject_id": "collector",
+   "resource_id": "config",
+   "relative_path": "device.json",
+   "action": 0
+  },
+  {
+   "rule_id": "exact:logs-write",
+   "subject_id": "collector",
+   "resource_id": "logs",
+   "relative_path": "collector.log",
+   "action": 1
+  },
+  {
+   "rule_id": "exact:telemetry-read",
+   "subject_id": "collector",
+   "resource_id": "telemetry",
+   "relative_path": "readings.jsonl",
+   "action": 0
+  },
+  {
+   "rule_id": "exact:telemetry-write",
+   "subject_id": "collector",
+   "resource_id": "telemetry",
+   "relative_path": "readings.jsonl",
+   "action": 1
+  }
+ ],
+ "diagnostics": [],
+ "bundle_id": "bundle:sha256:bc59f30a780bd0edfede3d4f386e598ca89f21b56350712c034c6ce9416e8c38",
+ "checksum": {
+  "algorithm": "sha256",
+  "canonicalization": "gateguard-json-v1",
+  "value": "bc59f30a780bd0edfede3d4f386e598ca89f21b56350712c034c6ce9416e8c38"
+ }
+}

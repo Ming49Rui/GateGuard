@@ -68,6 +68,8 @@ pkg-config --exists libbpf libelf zlib || die 'Missing libbpf, libelf or zlib de
 bpftool version >/dev/null
 [[ -r /sys/kernel/btf/vmlinux && -f /sys/fs/cgroup/cgroup.controllers ]] || die 'BTF and cgroup v2 required'
 grep -Eq '(^|,)bpf(,|$)' /sys/kernel/security/lsm || die 'BPF LSM is not active'
+[[ "$(findmnt -n -o FSTYPE -T /sys/fs/bpf)" == bpf && -w /sys/fs/bpf ]] || die 'Writable bpffs required'
+"$py" -I -c 'import ctypes; ctypes.CDLL("libbpf.so.1").bpf_obj_pin' || die 'libbpf.so.1 required'
 grep -q ' bpf_path_d_path$' /proc/kallsyms || die 'Missing bpf_path_d_path (Linux 6.12+ required)'
 if [[ -z "$wheels" ]]; then
   "$py" -I -m ensurepip --version >/dev/null || die 'Provide --wheelhouse DIR including pip or install python3-venv'
@@ -95,7 +97,7 @@ modules = {
     "data": "__init__ common export normalize",
     "guard": "__init__ decision guard runtime",
     "policy": "__init__ engine",
-    "platform": "__init__ __main__ accounts app experiments runner resident",
+    "platform": "__init__ __main__ accounts app experiments runner resident fault_demo",
     "collector": "__init__ collector",
     "cgroup": "__init__ freeze",
     "preflight": "__init__ probe",
@@ -127,6 +129,10 @@ html = (src / dist / "index.html").read_text(encoding="utf-8")
 assets = re.findall(r'(?:src|href)="/assets/([^"]+)"', html)
 if not any(name.endswith(".js") for name in assets):
     sys.exit("Build frontend/dist before installing")
+# Lazy-loaded Vue routes are not linked directly from index.html.
+assets = sorted(set(assets) | {p.name for p in (src/dist/"assets").iterdir()})
+if not any(n.startswith("Drill-") and n.endswith(".js") for n in assets):
+    sys.exit("Rebuild frontend/dist with the fault demo route")
 for name in assets:
     if not re.fullmatch(r"[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(js|css)", name):
         sys.exit("Unexpected frontend asset")

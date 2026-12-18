@@ -45,6 +45,31 @@ def create_app(state, *, dist=DIST, runner=None, host="127.0.0.1", secure=False)
     register_accounts(app, db, secure=secure)
     register_experiments(app, db, runner)
 
+    @app.route("/api/drill", methods=["GET", "POST"])
+    def drill():
+        from .accounts import ADMIN, audit
+        with closing(connect(db)) as conn, conn:
+            user = current_user(conn)
+            if not user or user["role"] != ADMIN or user["username"] != "superrooter":
+                abort(403, "仅限 superrooter 演示")
+            if runner is None:
+                abort(409, "故障演示需要 Linux 运行服务")
+            kind = None
+            if request.method == "POST":
+                data = request.get_json()
+                if set(data) != {"kind"} or data["kind"] not in ("guard", "runner", "both"):
+                    abort(400, "演示类型无效")
+                kind = data["kind"]
+            try:
+                result = runner.drill(kind)
+            except ValueError as exc:
+                abort(409, str(exc))
+            except OSError:
+                abort(503, "运行服务连接失败")
+            if kind:
+                audit(conn, user, "drill", "隔离故障演示 · " + kind)
+            return result
+
     @app.get("/api/health")
     def health():
         return {"ok": True, "mode": mode}

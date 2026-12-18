@@ -207,8 +207,9 @@ def register_accounts(app: Flask, db_path: Path, secure: bool) -> None:
             if not g.user:
                 raise _AccountError("请先登录", 401)
             token = request.headers.get("X-CSRF-Token", "")
-            if unsafe and not secrets.compare_digest(token.encode(), g.csrf.encode()):
-                raise _AccountError("请求校验失败，请刷新页面", 403)
+            # Browser tabs share a cookie but keep the original session token in memory.
+            if (unsafe or token) and not secrets.compare_digest(token.encode(), g.csrf.encode()):
+                return {"error": "请求校验失败，请刷新页面", "session_changed": True}, 403
         if unsafe and not isinstance(request.get_json(silent=True), dict):
             raise _AccountError("请提交 JSON 对象", 400 if request.is_json else 415)
 

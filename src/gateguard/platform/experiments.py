@@ -124,6 +124,11 @@ def _refresh(run, runner):
                 _event(run, LABEL[pending["action"]], receipt["message"])
                 if pending["action"] == "publish":
                     run["installed"] = True
+    if status.get("guard_failure"):
+        run.update(guard_failure=True, available=[], protection=False,
+                   message=status.get("error") or runtime["message"])
+        if not status.get("finished"):
+            return
     if status.get("finished"):
         if phase == "stopped" and run.get("rejected"):
             phase = "rejected"
@@ -187,8 +192,27 @@ def _actions(run, user):
     return actions
 
 
-def _view(run, user):
+def _reviewers(conn, owner_id):
+    return [row["username"] for row in conn.execute(
+        "SELECT username,services FROM users WHERE role=? AND status='active' AND id<>? ORDER BY username",
+        (ADMIN, owner_id)) if "collector" in json.loads(row["services"])]
+
+
+def _start_block(conn, user):
+    if "collector" not in user["services"]:
+        return "未分配采集服务"
+    if not _reviewers(conn, user["id"]):
+        if user["role"] == ADMIN:
+            return "没有其他可审核的超级管理员。请使用已授权的运维员账号发起实验，再用当前账号审核。"
+        return "暂无可审核的超级管理员，请联系管理员。"
+    return ""
+
+
+def _view(conn, run, user):
+    waiting = run["phase"] == "awaiting_review"
     return {**{k:v for k,v in run.items() if k not in ("owner_id", "pending", "available", "approved_sha")},
+            "pending_action": (run.get("pending") or {}).get("action"),
+            "eligible_reviewers": _reviewers(conn, run["owner_id"]) if waiting else [],
             "local_review": advisor.local(run), "allowed_actions": _actions(run, user)}
 
 
@@ -236,12 +260,12 @@ def register_experiments(app, db_path, runner=None):
             if "collector" in user["services"]:
                 rows = conn.execute("SELECT active,payload FROM experiments WHERE mode=? "
                                     "AND (? IS NULL OR id=?) ORDER BY rowid DESC", (mode, run_id, run_id)).fetchall()
-                runs = [_view(load(conn, row), user) for row in rows]
+                runs = [_view(conn, load(conn, row), user) for row in rows]
             if run_id:
                 if not runs:
                     abort(404, "找不到实验")
                 return {"run": runs[0]}
-            return {"runs": runs, "mode": mode}
+            return {"runs": runs, "mode": mode, "viewer_id": user["id"], "start_block": _start_block(conn, user)}
 
     @app.post("/api/runs")
     def start():
@@ -256,6 +280,9 @@ def register_experiments(app, db_path, runner=None):
             row = conn.execute("SELECT active,payload FROM experiments WHERE mode=? AND active=1", (mode,)).fetchone()
             if row and load(conn, row)["phase"] not in END:
                 abort(409, "已有实验正在运行，请先结束当前实验")
+            block = _start_block(conn, user)
+            if block:
+                abort(409, block)
             now = utc_now()
             run = dict(id=uuid.uuid4().hex, owner_id=user["id"], applicant=user["username"],
                        service="collector", mode=mode, phase="starting", created_at=now,
@@ -282,7 +309,7 @@ def register_experiments(app, db_path, runner=None):
                 abort(503, "启动失败，请检查运行服务和实验目录")
             _save(conn, run)
             audit(conn, user, "start", f"{mode} · {run['id']}")
-            return {"run": _view(run, user)}, 201
+            return {"run": _view(conn, run, user)}, 201
 
     @app.post("/api/runs/<run_id>/<action>")
     def operate(run_id, action):
@@ -308,6 +335,8 @@ def register_experiments(app, db_path, runner=None):
                     if digest(raw) != sha or run["rules"] != _rules(json.loads(raw)):
                         abort(409, "候选文件已变化，请重新创建实验")
             if action == "submit":
+                if not _reviewers(conn, run["owner_id"]):
+                    abort(409, "没有其他可审核的超级管理员，请先安排审核人或结束实验后改用运维员发起。")
                 run.update(phase="awaiting_review", reason=reason.strip())
             elif action in ("approve","reject"):
                 run.update(reviewer=user["username"], reason=reason.strip(), review_kind=review_kind(user["username"]))
@@ -334,4 +363,4 @@ def register_experiments(app, db_path, runner=None):
             _event(run, action, detail)
             _save(conn, run)
             audit(conn, user, action, f"{mode} · {run_id} · {run['candidate_sha256']} · {detail}")
-            return {"run": _view(run, user)}
+            return {"run": _view(conn, run, user)}

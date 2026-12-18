@@ -144,8 +144,10 @@ def verify_events(role, guard, proc, files, stats, events):
 
 
 @contextmanager
-def shared_target(channel):
-    cg = Path("/sys/fs/cgroup") / ("gg-shared-" + uuid.uuid4().hex)
+def shared_target(channel, role):
+    from gateguard.platform.resident import group_path
+    token = getattr(channel, "token", None)
+    cg = group_path(token, role) if token else Path("/sys/fs/cgroup") / ("gg-shared-" + uuid.uuid4().hex)
     cg.mkdir()
     try:
         yield cg, channel
@@ -166,12 +168,15 @@ def write_group(folder, root, files, guards, policy=POLICY):
 
 
 def bind_shared(stack, channel, root, files):
-    targets = {k: stack.enter_context(shared_target(channel)) for k in POLICY}
+    targets = {k: stack.enter_context(shared_target(channel, k)) for k in POLICY}
     guards = {k:(None, cgroup_id(cg), files[POLICY[k][1]]) for k,(cg,_) in targets.items()}
     folder = root.parent/"policies"
     write_group(folder, root, files, guards)
     channel.update(folder)
-    stack.callback(channel.clear)
+    def clear_if_connected():
+        if channel.poll() is None:
+            channel.clear()
+    stack.callback(clear_if_connected)
     return targets, guards
 
 
@@ -280,7 +285,9 @@ def platform_run(out, channel, public=False):
 
     while True:
         emit("固定实验权限，等待人工审核" if phase == "awaiting_review" else "审核通过，等待人工发布")
-        if not select.select([sys.stdin], [], [], 1)[0]:
+        if channel.poll() is not None:
+            raise RuntimeError("shared guard disconnected during review")
+        if not select.select([sys.stdin], [], [], .5)[0]:
             continue
         line = sys.stdin.readline()
         if not line:
@@ -330,7 +337,7 @@ def platform_run(out, channel, public=False):
 
 
 def execute(source, channel, progress=None):
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="gg-power-") as work:
+    with tempfile.TemporaryDirectory(dir=os.getenv("GG_LAB_TMP", "/tmp"), prefix="gg-power-") as work:
         os.chmod(work, 0o711)
         root = Path(work) / "run"
         evidence.clear()
@@ -356,6 +363,7 @@ if __name__ == "__main__":
     os.umask(0o022)
     if sys.argv[1] in ("--platform", "--public"):
         with attached(sys.argv[3:]) as channel:
+            channel.token = os.environ.get("GG_POWER_TOKEN")
             platform_run(Path(sys.argv[2]), channel, sys.argv[1] == "--public")
     else:
         with attached([]) as channel:

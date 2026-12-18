@@ -17,6 +17,109 @@ RUN = uuid.uuid4().hex
 SHA = "a" * 64
 
 
+class FakeGuard:
+    pid = 313
+
+    def __init__(self):
+        self.dead = self.closed = False
+
+    def poll(self):
+        return -9 if self.dead else None
+
+    def close(self):
+        self.closed = True
+
+
+def test_guard_failure_retains_links_until_exit(service, tmp_path, monkeypatch):
+    from gateguard.platform import resident
+    old = service.resident = FakeGuard()
+    service.uses_guard = True
+    emit(tmp_path, "awaiting_publish", ["publish"])
+    old.dead = True
+    assert status(service)["guard_failure"]
+    with pytest.raises(ValueError):
+        service.dispatch(command("publish"))
+    service.maintain()
+    assert not old.closed
+    # A stale success snapshot must never override the observed failure.
+    emit(tmp_path, "completed", [], state="completed")
+    service.child.code = 0
+    monkeypatch.setattr(resident, "Resident", FakeGuard)
+    service.maintain()
+    result = status(service)
+    assert old.closed and service.resident is not old
+    assert result["phase"] == "failed" and result["guard_pid"] == old.pid
+    assert result["counts"]["audit_lost"] is None and not result["allowed_actions"]
+    assert not result["runtime"]["active"] and "重新审批" in result["error"]
+
+
+def test_guard_retry_bounded_and_no_run_on_failure(tmp_path, monkeypatch):
+    from gateguard.platform import resident
+    service = runner.Runner(tmp_path, 1001, 1001)
+    now_s = 100
+    monkeypatch.setattr(runner.time, "monotonic", lambda: now_s)
+    attempts = []
+
+    def fail():
+        attempts.append(now_s)
+        raise OSError("guard unavailable")
+
+    monkeypatch.setattr(resident, "Resident", fail)
+    for i, delay in enumerate([2, 4, 8, 16, 30, 30], 1):
+        service.maintain()
+        assert service.retry_at == now_s + delay
+        service.maintain()
+        with pytest.raises(RuntimeError):
+            service.dispatch(dict(op="start_public", run_id=RUN))
+        assert len(attempts) == i and not (tmp_path/RUN).exists()
+        now_s += delay
+    monkeypatch.setattr(resident, "Resident", FakeGuard)
+    service.maintain()
+    now_s += 6
+    service.maintain()
+    assert service.failures == 0 and service.resident
+    service.resident.dead = True
+    service.maintain()
+    assert not service.resident.dead
+
+
+def test_idle_guard_loss_does_not_stop_independent_workflow(service, tmp_path, monkeypatch):
+    from gateguard.platform import resident
+    old = service.resident = FakeGuard()
+    old.dead = True
+    monkeypatch.setattr(resident, "Resident", FakeGuard)
+    emit(tmp_path, "monitoring", ["sample"])
+    service.maintain()
+    assert old.closed and status(service)["phase"] == "monitoring"
+    assert "sample" in status(service)["allowed_actions"]
+
+
+def test_recovery_blocks_on_incomplete_cleanup(tmp_path, monkeypatch):
+    from gateguard.platform.resident import Protection
+    broker = runner.Runner(tmp_path, 1001, 1001)
+    lease = Protection(tmp_path, RUN, uuid.uuid4().hex)
+    atomic_json(lease.marker, {"run_id": RUN, "token": lease.token})
+    def busy(self):
+        raise TimeoutError("still populated")
+    monkeypatch.setattr(Protection, "drain", busy)
+    with pytest.raises(TimeoutError):
+        broker.recover_power()
+    assert lease.marker.exists()
+    monkeypatch.setattr(Protection, "finish", lambda self: self.marker.unlink())
+    monkeypatch.setattr(Protection, "drain", lambda self: None)
+    broker.recover_power()
+    broker.recover_power()
+    recovered = status(broker)
+    assert recovered["phase"] == "interrupted" and recovered["runner_interrupted"]
+    assert not recovered["allowed_actions"] and recovered["counts"]["audit_lost"] is None
+
+
+def test_drill_rejects_active_run_and_untrusted_arguments(service):
+    for args in ({"kind":"both"}, {"kind":"both","pid":1}, {"kind":"anything"}):
+        with pytest.raises(ValueError):
+            service.dispatch(dict(op="drill", **args))
+
+
 class Child:
     def __init__(self):
         self.stdin = io.BytesIO()

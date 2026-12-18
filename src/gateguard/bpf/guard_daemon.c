@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
 #include <sys/sysmacros.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
@@ -423,6 +424,28 @@ static void do_mode(const char *name)
 }
 
 #endif
+#ifdef GG_SHARED
+/* Transfer a second reference to both LSM links before accepting any policy.
+ * The supervisor retains them until the protected children have exited. */
+static int retain_links(int sock)
+{
+    int links[] = { bpf_link__fd(skel->links.file_open),
+                    bpf_link__fd(skel->links.file_permission) };
+    if (links[0] < 0 || links[1] < 0) return -1;
+    char marker = 'G';
+    struct iovec iov = { .iov_base = &marker, .iov_len = 1 };
+    union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(links))]; } control = {0};
+    struct msghdr msg = { .msg_iov=&iov, .msg_iovlen=1,
+                          .msg_control=control.bytes, .msg_controllen=sizeof(control.bytes) };
+    struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_len = CMSG_LEN(sizeof(links));
+    memcpy(CMSG_DATA(c), links, sizeof(links));
+    return sendmsg(sock, &msg, MSG_NOSIGNAL) == 1 ? 0 : -1;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (!getenv("GG_BPF_DEBUG")) libbpf_set_print(NULL);
@@ -443,6 +466,8 @@ int main(int argc, char **argv)
     if (bpf_map_update_elem(bpf_map__fd(skel->maps.gg_mode),&zero,&enforcing,BPF_ANY))
         return 1;
     current_mode = enforcing;
+    if (argc != 2 || retain_links(atoi(argv[1]))) return 1;
+    close(atoi(argv[1]));
 #endif
     reply("READY pid=%d", (int)getpid());
 

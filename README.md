@@ -1,116 +1,114 @@
+![GateGuard · 电力边缘服务的文件访问控制与故障恢复](docs/assets/branding/gateguard.svg)
+
 # GateGuard · 守门
 
-GateGuard 是给 Linux 上的电力采集程序使用的文件访问限制与故障恢复工具，按操作系统应用开发赛道的系统工具方向设计。
+**面向电力边缘服务的 Linux 文件访问控制与故障恢复平台**
 
-先用一个例子说明：采集程序需要读设备配置、写采集数据，但不需要修改设备配置。我们先整理这份职责表，再根据实际访问整理规则，由 Linux 执行限制。如果程序在有权写入的数据文件里写坏了内容，则由管理员手动触发停服恢复，并检查恢复后能否继续采集、丢了多少正常记录。
+[行业调研](#行业调研与应用场景) · [工作原理](#工作原理) · [实验结果](#实验结果) · [快速开始](#快速开始) · [技术文档](#技术文档)
 
-**首版以一个采集服务、一个保护挂载点、精确文件规则、基本读写限制、一个已检查的恢复快照、一次手动恢复，以及命令行、实时控制台和只读历史报告为交付范围。** 目录规则仍可离线研究，真实内核安装只接受精确规则。
+**一份用电日报需要读到每条原始电表记录吗？** 如果分析程序已经算好了用电量和峰值，报告程序读汇总文件就够了。同样，采集程序每天都要读设备配置，却很少有理由在采集时改写它。
 
-正式数据格式为 **schema 3.1**。首版单采集服务的完整流程已经真实联调：**正常读写采集 → F 标准化与质检 → B 精确规则学习 → 正常验证 → 人工审核 → 真实发布 → 独立测试与越权拦截 → 手动停服恢复 → 新进程重新采集 → 取回完整证据**。审核前保持观察模式，候选规则不会自动发布。电力数值为合成输入，文件读写、内核裁决与 Btrfs 恢复真实执行。
+GateGuard 让运维人员在 Linux 实验机上验证这些判断。先为每个程序列出需要读写的文件，由另一人审核、发布，再让内核执行限制。验收时既要看到越权操作被拒绝，也要确认当天的采样没有中断、日报还能正常生成。
 
-## 从哪里开始
+> **一次完整回放**　三个服务处理了 96 个用电时段，3 次跨职责读取全部被拒绝。报告程序仍生成了日报，全天用电量为 56.5076 kWh，平均有功功率的最高值为 5.1257 kW，出现在 10:30 开始的时段。[数据来源与计算方法](data/public/README.md)
 
-| 目的 | 入口 |
-|---|---|
-| 了解业务和权限 | [项目设计](docs/design/项目介绍书.md) · [权限表](docs/B-permissions.md) · [正式规格](schemas/specs/collector-v2/release.json) |
-| 启动演示 | [部署说明](deploy/README.md) · [演示步骤](docs/presentation/GateGuard_PPT素材包/04_完整演示流程与逐步讲稿.md) |
-| 看核心代码 | [流程编排](src/gateguard/workflow.py) · [策略引擎](src/gateguard/policy/) · [内核程序](src/gateguard/bpf/) · [恢复](src/gateguard/linuxlab.py) · [控制台](src/gateguard/web/) |
-| 验证规则和数据 | [策略工具](scripts/policy/) · [数据工具](scripts/data/) · [正常输入](data/inputs/) · [实验场景](data/manifests/) · [自动化测试](tests/) |
-| 找设计资料 | [接口与数据契约](docs/contracts/) · [测试方案](docs/testing/) · [开发记录](docs/development/) · [开源参考](docs/design/开源参考与复用清单.md) |
-| 找示例和证据 | [独立示例](examples/) · [早期实测记录](evidence/) · [汇报素材](docs/presentation/GateGuard_PPT素材包/00_先读我.md) |
+## 行业调研与应用场景
 
-原 A–F 目录已按功能合并。旧版任务说明和提示词可在 Git 提交 `6a8a1cc` 中查阅。历史交接文档中的路径和命令保留当时的写法，当前操作以本页为准。
+[国内能耗监测技术规范](https://fgw.hunan.gov.cn/fgw/ztzl/jnjczl/zhxx/202306/29369485/files/00b641f55cc14d108c0e90e8185f4cfc.pdf#page=4)列出了监测端采集、分析、汇总和上送数据的工作。[法国输电运营商 RTE 的案例](https://lfenergy.org/how-french-transmission-system-operator-rte-leverages-lf-energy-and-lf-edge-to-build-next-gen-substation-monitoring-and-controls/)展示了变电站为什么需要协议转换网关。文件访问风险也有实际产品依据。[西门子安全公告 SSA-770890](https://cert-portal.siemens.com/productcert/html/ssa-770890.html)披露过部分设备固件的 Web 服务可能越过目录限制读取文件。
 
-## Windows 启动和操作
+我们从这些资料中选取一个可以在操作系统里验证的问题。**当几个服务共用一台 Linux 主机，能否把每个进程对本地文件的权限限制在它的工作范围内？**
 
-先开启已配置的 Ubuntu 虚拟机，再在仓库根目录 PowerShell 执行：
+| 适合先试用的业务 | 谁来用 | 用 GateGuard 验证什么 |
+| --- | --- | --- |
+| 工厂、园区的能耗日报上线前 | 能源管理软件开发人员 | 报告服务只读摘要，能否照常出日报，同时读不到原始采样？ |
+| 电表采集网关的软件升级 | 网关运维人员 | 新版本能否读配置、写采样和日志，同时无法覆盖设备配置？ |
+| 边缘主机的故障演练 | 平台维护人员 | 采样被写坏后能补回多少条？权限管理进程退出时，越权访问还会被拦住吗？ |
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\start.ps1 -Mode live -Duration 600
-```
+**适用范围**　目前在 Ubuntu 虚拟机上使用历史用电记录和合成读数，电表由 Modbus TCP 模拟。文件访问、内核拒绝和快照恢复在 Linux 上实际执行。尚未部署到工厂或变电站，也未复现厂商公告中的漏洞。
 
-输入虚拟机 SSH/sudo 密码后，打开 **http://127.0.0.1:5001**。保持终端打开。默认 SSH 为 `ming@192.168.161.129`，远端目录 `/home/ming/GateGuard-delivery-01`，可用 `-SSHHost`、`-SSHUser`、`-RemoteRepo` 修改。
+[查看调研依据、同类工具对照和现场试点条件 →](docs/01_项目介绍/行业调研与应用场景.md)
 
-页面按实际阶段开放操作：
+## 一天的用电数据怎样变成日报
 
-1. 自动收集独立的正常运行记录，生成训练、验证和保留测试集；经过 F 的共享标准化与 B 的严格数据校验后生成候选规则。
-2. 查看具体文件的读写权限、来源条数及正常验证结果，填写审核人，点击 **审核通过**。也可以拒绝；拒绝不会发布。
-3. 点击 **发布策略并验证**。B 编译后由 A 真实安装并启用限权，运行控制组/限权组测试。安装回执成功后才显示发布成功。
-4. 点击 **损坏数据并恢复**。只在本次新建实验区注入独立损坏，保存证据、停止旧进程、恢复文件、重新登记并安装保护，再验证新采样。
-5. 恢复后可点击 **尝试越权修改配置**、**立即采样**。点击 **结束本次实验**，停止业务和保护，下载并校验完整数据、学习、评测和恢复证据。
+以 [UCI 公开用电记录](https://doi.org/10.24432/C58K54)为例。我们把法国一户居民一天的 1,440 条分钟记录汇总为 96 个时段，按顺序送入模拟电表。三个进程接力工作，每个进程都额外尝试读取一个职责外的文件。
 
-每次会话保存在新的 `artifacts/live-*`；会话内有 `run/`（原始内核与恢复证据）、`dataset/`（标准学习数据）、`learning/`（候选和学习报告）、`evaluation/`（独立控制/限权测试数据）。`run/workflow/` 记录候选 SHA256、审核、发布回执和全流程验收。审核与发布绑定同一份候选摘要，内容变化需重新审核。
+![采集、分析、报告的读写权限，及各自被拒绝的文件](docs/assets/diagrams/three-services.svg)
 
-新版控制台使用深蓝色界面与左侧导航，每个板块独立成页：**运行概览、实时演示、权限规则、访问记录、故障恢复、证据校验、历史实验报告**。审核、发布与实验操作在“实时演示”页，恢复页也提供当前会话的恢复入口。切换页面不会启动新实验。
+以报告服务为例，读取 `analysis/summary.json` 是工作所需，读取 `telemetry/readings.jsonl` 则超出了本次批准的范围。即使两次操作都是只读，内核也会给出不同结果。功率高低只影响日报分析，**判断越权看的是哪个服务、对哪个文件、发起什么操作**。
 
-点击 **历史实验报告**，或打开 **http://127.0.0.1:5001/experiments**，可查看本机 `artifacts` 中保存的实验和当前会话。审核人输入框支持选择姓名或输入部分姓名，还可筛选已审核、未审核、已恢复和当前会话。历史详情保持只读，左侧导航在同一份报告内切页；访问记录每页 100 条，支持资源、裁决与文件路径筛选。当前实时页面展示近期记录，结束并下载后可查看完整保存记录。列表每 5 秒刷新。仅在虚拟机上、尚未下载到本机的历史实验不包含在列表中。
+## 工作原理
 
-真实联调已覆盖 **19/19 项核心检查**，并通过与前端相同的接口验证审核、发布、恢复、人工越权测试、模式切换、场景执行、幂等提交及结束取证。自动验收的审核记录明确标注 `integration_test`，不冒充用户人工签字。用户实际操作默认记录人工审核。
+![从运维员申请、管理员审核发布到 Runner、Guard 和 Linux 文件访问检查](docs/assets/architecture/permissions.svg)
 
-恢复步骤为方便观看加入停顿，显示耗时包含停顿，不能作为性能结论。窗口超过 5 秒没收到更新，会显示保护状态无法确认。等待审核/恢复超过 15 分钟会结束实验；恢复后采样时长由 `-Duration` 指定，最长 1 小时。中途关闭窗口，在取得远端结束证据前不会声称已完成清理。
+### 1. 权限从哪里来
 
-首次在新电脑运行：安装 Python 3.12+，执行 `py -3.12 -m venv .venv` 和 `.\.venv\Scripts\python.exe -m pip install -e ".[test,remote]"`。更换虚拟机时先用 OpenSSH 核对主机公钥；当前开发机已有已验证的记录。密码只在进程内存中，不写入仓库或分发包。实验控制接口仅监听本机回环地址，检查 Host、Origin 和会话操作令牌，不接受任意 shell 命令、文件路径或在线修改权限表。
+- **单采集实验**先记录正常工作时打开了哪些文件、做过哪些读写，再按[采集职责表](docs/03_技术实现/B-permissions.md)核对。观察到一次访问并不意味着应该授予它。界面列出候选权限和依据，供审核人检查。
+- **三服务实验**采用[固定职责表](docs/03_技术实现/三服务限权.md)。七项读写权限分别对应采集、分析和报告三种工作，便于在不同回放中复核同一条边界。
 
-旧的自动实验仍可用 `python -m gateguard live ... --automatic-lab`；历史/离线展示分别用 `deploy/start.ps1 -Mode verified` 和 `-Mode offline`。历史模式不会启动新实验，离线页面标明 FIXTURE。
+运维员提交，另一名管理员审批，发布前再次核对候选规则的摘要。审核人可以请 DeepSeek 复核风险和理由，模型没有发布权限。不配置密钥也能完成实验。
 
-## Ubuntu 重新运行真实验收
+### 2. 在最后一批采样后收回写权限
 
-环境要求：x86_64、Python 3.12+、Linux 6.12+ 的 bpf_path_d_path、cgroup v2、内核启用 BPF LSM、BTF 和可用 bpftool。依赖与编译入口为 `bash deploy/setup-linux.sh`，不自动修改内核启动参数。
+Runner 负责启动和清理任务，Guard 负责安装策略、读取审计记录。三个进程分属不同的 cgroup。程序打开文件或执行读写时，BPF LSM 在内核中按所属组、文件和操作执行检查。
+
+最后一批采样写完后，系统切换策略，收回采集进程对采样文件和日志的写权限。这时分析和报告进程仍可处理剩余数据。页面显示策略代次、各进程进度、允许和拒绝的结果。
+
+### 3. 区分权限错误和内容错误
+
+采集程序试图修改只读配置，内核可以当场拒绝。但它本来就能写采样文件，写坏内容也可能通过权限检查。单采集实验会核对文件完整性，发现损坏后停服、选择可信的 Btrfs 快照，补回已确认的采样。恢复后重新绑定策略，再做一次正常采样和一次越权写入测试。
+
+### 4. 当权限管理程序也发生故障
+
+三服务实验把内核检查程序的引用固定在 BPF 文件系统（bpffs）中。即使 Guard 和 Runner 同时退出，原策略仍能约束尚未退出的工作进程。systemd 重启运行服务后，Runner 先清理旧任务，再释放旧策略。新实验必须重新申请和审批。
+
+![单采集文件恢复与三服务双进程退出的两条处理路径](docs/assets/diagrams/recovery.svg)
+
+## 实验结果
+
+下表来自 Ubuntu 虚拟机的不同批次实验。持续读取和连续回放在双进程保护加入前完成，各项结果仅适用于对应工作负载。
+
+| 验证项目 | 实测结果 |
+| --- | --- |
+| 30 分钟持续读文件 | 1,346,850 次正常读取全部成功，53,874 次禁止读取全部被拒绝 |
+| 30 轮三服务回放 | 同一份数据重复回放，共处理 2,880 条，拦截 90 次越权读取 |
+| 6 次采样文件恢复 | 每轮故障前确认 8 条，恢复后均未丢失已确认记录。恢复耗时中位数 172.5 ms |
+| Guard 与 Runner 同时退出 | 一次隔离实测中，确认两进程退出后，10 次正常读取成功，10 次越权读取被拒绝。替代服务在 5.129 秒后就绪 |
+
+**如何理解性能改善？** 三服务共用常驻 Guard 后，省去每轮重复加载防护程序的大部分时间。整轮中位耗时下降 87.05%，其中处理数据本身多用了 1.49 ms。首次加载仍有成本。
+
+![优化前后整轮耗时、防护准备耗时与 96 条业务处理耗时对照](docs/assets/benchmarks/round-time.svg)
+
+故障期间的审计可能不完整，退出后的拦截以实际访问结果为准。实验未覆盖整机断电、内核失效或所有文件操作。[查看各批次测试方法与限制](docs/05_测试与性能/验收摘要.md)
+
+## 快速开始
+
+**[完整启动与演示流程](docs/04_部署与使用/完整启动与演示流程.md)** 包含电脑重启后的操作、双账号审批、重新演示、故障恢复和常见问题排查。
+
+首次部署请使用独立的 Ubuntu x86_64 实验机。需要 Python 3.12+、支持 BPF LSM 的内核、cgroup v2、bpffs 和 Btrfs。请先读 [Ubuntu 安装、管理员初始化与启动步骤](docs/04_部署与使用/Ubuntu登录版.md)。安装器会创建专用系统账号和服务。
+
+**已经部署过**的实验机，重启后在 Ubuntu 终端执行以下命令。
 
 ```bash
-export PYTHONPATH="$PWD/src"
-# 普通账号的 UID/GID；sudo 后由监督进程启动并降权业务进程
-worker_uid=$(id -u)
-worker_gid=$(id -g)
-sudo env PYTHONPATH="$PWD/src" .venv/bin/python -m gateguard lab run \
-  --out "$HOME/gg-accept-$(date +%Y%m%d-%H%M%S)" \
-  --uid "$worker_uid" --gid "$worker_gid" --approve-lab "$(id -un)"
+sudo systemctl start gateguard-platform-runner gateguard-platform-web
+systemctl is-active gateguard-platform-runner gateguard-platform-web
 ```
 
-`--approve-lab` 明确授权本次独立实验使用固定职责规则和干净基线，不代表批准学习出的生产策略。命令只在**全新目录**创建 512 MiB 实验镜像和独立 cgroup；不会覆盖已有目录。运行时保持保护，结束后停止业务、卸载保护和挂载，保留镜像、损坏副本和 `run/` 证据。
+两个服务均为 `active` 后，核对安装时的证书指纹，打开 `https://<虚拟机私网地址>:5443/`。
 
-流程是：实际登记 → B 编译 → A 安装 → 控制/限权对照 → 正常采样 → 只读快照 → 独立损坏数据 → 冻结留证 → 确认旧进程退出 → 恢复 → 新绑定和新安装 → 新进程采样 → 恢复后再次验证阻断。可用 `python -m gateguard web serve --run <输出目录>/run --profile <输出目录>/run/profile.json` 查看结果。
+1. 管理员在「用户管理」创建有 `collector` 权限的运维账号，两个账号分别在普通窗口和无痕窗口登录。
+2. 运维员在「实验控制台」选择「启动实测数据回放」，核对文件和动作，提交审核。
+3. 管理员在「策略审批」检查申请，先「审核通过」，再「发布策略」。等待三个进程均完成 96 条处理，核对日报和 3 次拦截。
+4. 在「实验记录」按审核人或编号查询结果。验证文件恢复时另选「启动实验」。验证进程退出时，先结束当前实验，再用具备超级管理员角色的 `superrooter` 打开「故障演示」。
 
-实际保护已有实例时，使用 `policy install --profile ... --target ... --bindings ... --capabilities ... --out ... --mode enforcing`；该命令保持前台运行，**退出便卸载保护**。不要把旧安装回执当作当前保护状态。
+## 技术文档
 
-## Ubuntu 托管会话命令
+| 目录 | 技术与用途 |
+| --- | --- |
+| [src/gateguard/platform](src/gateguard/platform/) | Python、Flask、SQLite、Unix 套接字，管理账号、申请、审批和运行进程 |
+| [src/gateguard/policy](src/gateguard/policy/) · [schemas](schemas/) | 访问依据、候选规则、策略编译和数据契约 |
+| [src/gateguard/bpf](src/gateguard/bpf/) · [linuxlab.py](src/gateguard/linuxlab.py) | C、libbpf、BPF LSM、cgroup v2 和 Btrfs |
+| [frontend](frontend/) | Vue 3、TypeScript、Element Plus、ECharts，展示进度、曲线和实验记录 |
+| [data](data/) · [scripts](scripts/) | 数据来源、输入转换、模拟回放与测试工具 |
+| [deploy/platform](deploy/platform/) · [tests](tests/) | Ubuntu 部署、故障验证、自动化回归 |
 
-网页和 CLI 都使用同一会话控制器，不再分别启动另一套保护。
-
-```bash
-# 单独启动完整流程；等待审核命令，直播文件在输出目录/live.json
-sudo env PYTHONPATH="$PWD/src" python3 -m gateguard workflow run \
-  --out "$HOME/gg-workflow-new" --uid "$(id -u)" --gid "$(id -g)" \
-  --approve-lab "$(id -un)" --live-seconds 600
-# 在另一个终端查看阶段、候选摘要、事故 ID 和快照 ID
-sudo env PYTHONPATH="$PWD/src" python3 -m gateguard workflow status --session "$HOME/gg-workflow-new"
-# 其余固定动作通过 workflow command --action approve/publish/recover/stop 提交
-# approve 需要 --reviewer 和 --candidate-sha256，publish 需要同一 --candidate-sha256
-```
-
-`policy approve --profile ... --dataset ... --sha256 ... --reviewer ... --out <新目录>` 也可离线审核同一格式候选。`mode set --session ... --mode enforcing` 切换当前会话；`scenario run --session ... --manifest ... --out <新目录> --mode enforcing` 提交已登记文件的基本读写场景；`incident recover --execute --session ... --incident ... --point ... --request ...` 提交当前事故/快照的恢复请求，`incident status` 查询真实报告。恢复仅在流程等待恢复时执行一次，错误事故或快照会被拒绝。
-
-## 已验证范围
-
-当前工作流在已批准的职责边界内，从真实正常读写记录生成精确规则并由操作者审核发布；保留的旧 lab 使用固定实验规则。两者都不是对真实电厂或大规模独立样本的效果评测。恢复比较文件内容及 mode/uid/gid，实测恢复后有新样本；字节损失、ACL、xattr 没有测量，报告保持未知。内核支持已登记文件的基本 read/write；不承诺限制 root、所有 mmap/rename/unlink 绕过和长路径。当前实验根路径须短于 200 字节，规则绝对路径不超过 239 字节。
-
-`workflow run` 是完整流程入口；`lab run` 保留固定规则的低层回归入口。`mode set`、`scenario run` 和 `incident recover --execute` 已可通过 `--session <会话目录>` 接入同一运行会话。无会话时保留离线/计划行为，不对未知生产服务执行恢复。多服务、现场设备、root 对抗和未声明支持的文件操作仍不属于首版保证。面板提供 `/healthz`、`/api/run`，托管会话额外提供受保护的 `/api/action`。
-
-本机测试：`$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m pytest`。真实验收包是运行证据，不直接冒充满足训练/测试划分规范的 Dataset；离线数据和验收记录分开保存。
-
-分发包入口：`python deploy/package_release.py --out artifacts/GateGuard-delivery.zip`，输出当前源码、已有真实验收证据和逐文件 SHA256 清单；排除虚拟环境、临时目录、磁盘镜像和凭据文件。接收者需要自行安装依赖。
-
-## 重新构建前的离线检查
-
-在仓库根目录的 PowerShell 中使用已安装测试依赖的虚拟环境。以下命令无需连接 Ubuntu。
-
-~~~powershell
-$env:PYTHONPATH = 'src'
-$python = '.\.venv\Scripts\python.exe'
-& $python -m pytest
-& $python scripts/policy/validate_specs.py
-& $python scripts/policy/validate_install_contract.py
-& $python scripts/data/prepare_power.py verify
-~~~
-
-[离线样例](data/fixtures/)只用于检验数据结构和规则逻辑。要检查安装、拦截和恢复，请按上文的 Ubuntu 流程执行。本地 `artifacts/` 目录保存历史实验和验收包，不随 Git 分发。`tmp/` 存放临时输出。
+[项目概览](docs/01_项目介绍/项目概览.md) · [代码与运行流程](docs/02_系统架构/运行流程.md) · [数据与依赖](docs/06_开源与数据来源/数据与依赖.md) · [实验验收](docs/05_测试与性能/验收摘要.md)

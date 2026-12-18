@@ -1,0 +1,33 @@
+{"seconds": 0.009, "pid": 3023, "epoch": 1, "rounds": 1, "reads": 75, "blocked": 3, "events": 228, "lost": 0, "guard_rss_kib": 5364, "fds": 32, "worker_rss_kib": 74676}
+{"seconds": 60.027, "pid": 3023, "epoch": 2, "rounds": 600, "reads": 45000, "blocked": 1800, "events": 136800, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 120.087, "pid": 3023, "epoch": 3, "rounds": 1199, "reads": 89925, "blocked": 3597, "events": 273372, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 180.049, "pid": 3023, "epoch": 4, "rounds": 1797, "reads": 134775, "blocked": 5391, "events": 409716, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 240.079, "pid": 3023, "epoch": 5, "rounds": 2396, "reads": 179700, "blocked": 7188, "events": 546288, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 300.024, "pid": 3023, "epoch": 6, "rounds": 2994, "reads": 224550, "blocked": 8982, "events": 682632, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 360.037, "pid": 3023, "epoch": 7, "rounds": 3593, "reads": 269475, "blocked": 10779, "events": 819204, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 420.022, "pid": 3023, "epoch": 8, "rounds": 4191, "reads": 314325, "blocked": 12573, "events": 955548, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 480.088, "pid": 3023, "epoch": 9, "rounds": 4790, "reads": 359250, "blocked": 14370, "events": 1092120, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 540.047, "pid": 3023, "epoch": 10, "rounds": 5388, "reads": 404100, "blocked": 16164, "events": 1228464, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 600.06, "pid": 3023, "epoch": 11, "rounds": 5987, "reads": 449025, "blocked": 17961, "events": 1365036, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 660.076, "pid": 3023, "epoch": 12, "rounds": 6586, "reads": 493950, "blocked": 19758, "events": 1501608, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 720.015, "pid": 3023, "epoch": 13, "rounds": 7184, "reads": 538800, "blocked": 21552, "events": 1637952, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 780.043, "pid": 3023, "epoch": 14, "rounds": 7782, "reads": 583650, "blocked": 23346, "events": 1774296, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 840.064, "pid": 3023, "epoch": 15, "rounds": 8379, "reads": 628425, "blocked": 25137, "events": 1910412, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 900.007, "pid": 3023, "epoch": 16, "rounds": 8977, "reads": 673275, "blocked": 26931, "events": 2046756, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 960.036, "pid": 3023, "epoch": 17, "rounds": 9576, "reads": 718200, "blocked": 28728, "events": 2183328, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1020.073, "pid": 3023, "epoch": 18, "rounds": 10175, "reads": 763125, "blocked": 30525, "events": 2319900, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1080.095, "pid": 3023, "epoch": 19, "rounds": 10774, "reads": 808050, "blocked": 32322, "events": 2456472, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1140.013, "pid": 3023, "epoch": 20, "rounds": 11372, "reads": 852900, "blocked": 34116, "events": 2592816, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1200.023, "pid": 3023, "epoch": 21, "rounds": 11971, "reads": 897825, "blocked": 35913, "events": 2729388, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1260.054, "pid": 3023, "epoch": 22, "rounds": 12570, "reads": 942750, "blocked": 37710, "events": 2865960, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1320.067, "pid": 3023, "epoch": 23, "rounds": 13169, "reads": 987675, "blocked": 39507, "events": 3002532, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1380.024, "pid": 3023, "epoch": 24, "rounds": 13767, "reads": 1032525, "blocked": 41301, "events": 3138876, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1440.032, "pid": 3023, "epoch": 25, "rounds": 14366, "reads": 1077450, "blocked": 43098, "events": 3275448, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1500.049, "pid": 3023, "epoch": 26, "rounds": 14965, "reads": 1122375, "blocked": 44895, "events": 3412020, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1560.052, "pid": 3023, "epoch": 27, "rounds": 15564, "reads": 1167300, "blocked": 46692, "events": 3548592, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1620.056, "pid": 3023, "epoch": 28, "rounds": 16163, "reads": 1212225, "blocked": 48489, "events": 3685164, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1680.062, "pid": 3023, "epoch": 29, "rounds": 16762, "reads": 1257150, "blocked": 50286, "events": 3821736, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1740.068, "pid": 3023, "epoch": 30, "rounds": 17361, "reads": 1302075, "blocked": 52083, "events": 3958308, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"seconds": 1800.023, "pid": 3023, "epoch": 31, "rounds": 17958, "reads": 1346850, "blocked": 53874, "events": 4094424, "lost": 0, "guard_rss_kib": 5364, "fds": 44, "worker_rss_kib": 74676}
+{"after_kill_allowed": 750, "after_kill_blocked": 30, "link_count": 2, "audit_available": false}
+{"completed": true}

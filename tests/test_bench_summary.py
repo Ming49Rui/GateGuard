@@ -9,12 +9,12 @@ summarize = runpy.run_path(str(ROOT/"scripts/summarize_bench.py"))["summarize"]
 
 
 def receipts():
-    folder = ROOT/"docs/development/bench-20261214"
+    folder = ROOT/"internal/06_实验原始记录/bench-20261214"
     return [json.loads((folder/name).read_bytes()) for name in ("performance.json","recovery.json")]
 
 
 def test_both_blocks_match_published_summary():
-    folder = ROOT/"docs/development/bench-20261214"
+    folder = ROOT/"internal/06_实验原始记录/bench-20261214"
     combine = runpy.run_path(str(ROOT/"scripts/summarize_bench.py"))["combine"]
     rows, recovery = receipts()
     result = combine(rows,json.loads((folder/"diagnostic.json").read_bytes()),recovery)

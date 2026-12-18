@@ -1,0 +1,49 @@
+{
+  "allowed": 10,
+  "denied": 10,
+  "guard": 13962,
+  "killed": [
+    13962
+  ],
+  "kind": "guard",
+  "links": 2,
+  "new_guard": 13993,
+  "new_runner": 13961,
+  "previous": "failed",
+  "ready_ms": 3118,
+  "removed": 3,
+  "review_reset": true,
+  "runner": 13961,
+  "started": "2026-12-17T12:23:30.717Z",
+  "state": "passed",
+  "steps": [
+    {
+      "message": "正在启动独立测试服务",
+      "seconds": 0.0
+    },
+    {
+      "message": "三服务已启动，两处内核检查已固定",
+      "seconds": 2.97
+    },
+    {
+      "message": "已确认指定测试进程退出，正在复查文件权限",
+      "seconds": 3.14
+    },
+    {
+      "message": "正常读取成功 10 次，越权读取被拒绝 10 次",
+      "seconds": 3.16
+    },
+    {
+      "message": "旧进程和策略已清理，服务已恢复",
+      "seconds": 6.18
+    },
+    {
+      "message": "新实验回到待审核，未继承旧审批",
+      "seconds": 6.43
+    },
+    {
+      "message": "隔离实例已关闭，正式实验不受本次信号影响",
+      "seconds": 6.96
+    }
+  ]
+}

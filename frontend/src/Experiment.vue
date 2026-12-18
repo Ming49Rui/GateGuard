@@ -2,8 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from './elements'
-import { Play, Cpu } from 'lucide-vue-next'
-import { actions, phases, modeName, terminal, confirmAction, useSession, date } from './store'
+import GridArt from './GridArt.vue'
+import { Play } from 'lucide-vue-next'
+import { actions, phases, modeName, terminal, confirmAction, useSession, date, reviewHint } from './store'
 import Chart from './Chart.vue'
 import Timeline from './Timeline.vue'
 
@@ -11,7 +12,34 @@ const store=useSession(), router=useRouter(), route=useRoute()
 const run = computed(()=>route.params.id?store.runs.find(r=>r.id===route.params.id):store.active)
 const authorized = computed(()=>store.admin || store.user?.services.includes('collector'))
 const checked = ref<number[]>([])
-const reviewing = computed(()=>run.value?.allowed_actions.some(a=>['approve','submit'].includes(a)))
+const permitted = computed(()=>{
+  const r=run.value
+  if(!r || !store.user) return []
+  const owner=r.applicant===store.user.username
+  return r.allowed_actions.filter(a=>{
+    if(a==='submit') return owner && r.phase==='awaiting_submit'
+    if(a==='approve'||a==='reject'||a==='publish')
+      return store.admin && !owner && r.phase===(a==='publish'?'awaiting_publish':'awaiting_review')
+    return true
+  })
+})
+const reviewing = computed(()=>permitted.value.some(a=>['approve','submit'].includes(a)))
+const guide=computed(()=>{
+  const r=run.value
+  if(!r || terminal(r)) return ''
+  if(store.syncError) return '同步中断，请等待重新连接。'
+  if(r.pending_action) return reviewHint(r)
+  if(r.phase==='awaiting_submit') return permitted.value.includes('submit')
+    ? '请逐条核对权限，点击「提交审核」并确认。'
+    : '等待申请人 '+r.applicant+' 点击「提交审核」。提交后管理员才能审核。'
+  if(r.phase==='awaiting_review') return permitted.value.includes('approve')
+    ? '请逐条核对权限并点击「审核通过」。收到确认后可直接发布。'
+    : reviewHint(r)
+  if(r.phase==='awaiting_publish') return permitted.value.includes('publish')
+    ? '审核已通过。请点击「发布策略」开始执行，无需再次提交。'
+    : '审核已通过，等待管理员发布策略。'
+  return ''
+})
 watch(()=>[run.value?.id,run.value?.candidate_sha256,run.value?.phase].join(':'),()=>{ checked.value=[] })
 const descriptions: Record<string,string>={
   start:'为 collector 新建独立实验并采集正常访问记录。',
@@ -63,7 +91,8 @@ async function perform(action:string) {
     if (!result) return
     reason=result.value.trim()
   } else if (descriptions[action] && !await confirmAction(label(action),modeName(before?.mode||store.mode)+' · '+descriptions[action])) return
-  if (store.syncError || before?.id!==run.value?.id || before?.candidate_sha256!==run.value?.candidate_sha256) return
+  if (store.syncError || before?.id!==run.value?.id || before?.candidate_sha256!==run.value?.candidate_sha256 ||
+      (before && (before.phase!==run.value?.phase || !permitted.value.includes(action)))) return
   store.mutate(async()=>{
     const updated = await store.execute(before,action,reason)
     router.replace('/experiment/'+encodeURIComponent(updated.id))
@@ -71,24 +100,37 @@ async function perform(action:string) {
 }
 </script>
 <template>
-  <article v-if="!run" class="starter">
-    <Cpu/>
-    <h2>{{!store.synced?'等待同步':route.params.id?'未找到实验':'电力采集服务 · collector'}}</h2>
-    <template v-if="!route.params.id && store.synced">
-      <p>{{authorized?'采集正常访问，生成文件级权限规则，经审核发布后验证拦截与恢复。':'你尚未获得 collector 服务权限，请联系管理员开通。'}}</p>
-      <p v-if="store.mode==='offline'">离线模式仅验证本地数据，模拟发布后结束，不执行内核拦截与恢复。</p>
-      <button v-if="authorized" class="primary" @click="perform('start')" :disabled="store.busy||!!store.syncError"><Play/>启动实验</button>
-    </template>
-    <template v-if="!route.params.id && store.synced && authorized && store.mode==='linux'">
-      <h2>居民用电 · 实测数据回放</h2>
-      <p>法国单户 24 小时负荷曲线，按 15 分钟汇总。通过模拟电表回放，验证三个服务的读写边界。</p>
-      <button class="primary" @click="perform('public')" :disabled="store.busy||!!store.syncError"><Play/>启动实测数据回放</button>
-      <h2>双电表 · 三服务限权</h2>
-      <p>通过 Modbus TCP 回放合成读数。采集、分析、报告分别在独立 cgroup 中并发运行。</p>
-      <button class="primary" @click="perform('power')" :disabled="store.busy||!!store.syncError"><Play/>三服务限权实验</button>
+  <section v-if="!run" class="launch">
+    <article class="empty" v-if="!store.synced || route.params.id || !authorized">
+      {{!store.synced?'等待同步':route.params.id?'未找到实验':'你尚未获得 collector 服务权限，请联系管理员开通。'}}
+    </article>
+    <template v-else>
+      <p v-if="store.mode==='offline'" class="notice">离线模式只验证本地数据，模拟发布后结束，不执行内核拦截与恢复。</p>
+      <p v-else>选择实验场景，核对需要的文件权限。由另一名管理员审核并发布后，Linux 开始执行限权。</p>
+      <div v-if="store.startBlock" class="notice" role="status">{{store.startBlock}}</div>
+      <div v-else class="scenarios">
+        <article v-if="store.mode==='linux'">
+          <GridArt kind="meter" :selected="true"/>
+          <small>公开数据 · 96 个时段</small><h3>居民用电日报</h3>
+          <p>回放一户居民全天的电表读数，检查报告程序能否正常生成日报，同时无法读取原始采样。</p>
+          <button class="primary" @click="perform('public')" :disabled="store.busy||!!store.syncError"><Play/>启动实测数据回放</button>
+        </article>
+        <article v-if="store.mode==='linux'">
+          <GridArt kind="analyzer" :selected="false"/>
+          <small>双电表 · 合成数据</small><h3>三服务限权</h3>
+          <p>通过 Modbus TCP 回放合成读数，分别验证采集、分析和报告服务的读写边界。</p>
+          <button class="primary" @click="perform('power')" :disabled="store.busy||!!store.syncError"><Play/>三服务限权实验</button>
+        </article>
+        <article>
+          <GridArt kind="collector" :selected="false"/>
+          <small>单采集 · collector</small><h3>采集权限与文件恢复</h3>
+          <p>从正常访问中整理文件权限。Linux 环境下可验证越权写入拦截和受损采样恢复。</p>
+          <button class="primary" @click="perform('start')" :disabled="store.busy||!!store.syncError"><Play/>启动实验</button>
+        </article>
+      </div>
     </template>
     <RouterLink class="link" to="/history">查看实验记录</RouterLink>
-  </article>
+  </section>
   <template v-else>
     <article>
       <div class="row">
@@ -97,7 +139,8 @@ async function perform(action:string) {
         <small v-else>{{store.syncError?'状态未知':run.mode==='offline'?'模拟环境 · 无内核保护':run.protection?'内核保护生效':'未启用限权'}}</small>
       </div>
       <div class="meta"><code>{{run.id}}</code><span>创建于 {{date(run.created_at)}}</span><span>申请人 {{run.applicant}}</span><span>审核人 {{run.reviewer||'—'}}</span><span>发布人 {{run.publisher||'—'}}</span></div>
-      <p>{{run.message}}</p>
+      <div v-if="guide" class="notice" role="status">{{guide}}</div>
+      <p v-if="!guide || (!permitted.length && !run.pending_action && run.phase==='awaiting_publish')">{{run.message}}</p>
       <template v-if="run.recovery">
         <div class="row"><h3>采样文件完整性</h3>
           <span class="tag" :class="{green:run.recovery.state==='restored'}">{{run.recovery.state==='restored'?'恢复验证通过':terminal(run)?'监测结束':run.recovery.state==='watching'?'正在核对':'已发现异常'}}</span>
@@ -144,7 +187,7 @@ async function perform(action:string) {
         <small v-else>固定实验权限</small>
       </template>
       <div v-if="run.reason" class="notice">{{run.reason}}</div>
-      <p v-if="run.phase==='awaiting_review' && !run.allowed_actions.includes('approve')">等待其他管理员审核，申请人不能审核自己的策略。</p>
+      <div v-if="run.phase==='awaiting_submit' && store.startBlock && run.applicant===store.user?.username" class="notice">{{store.startBlock}}</div>
     </article>
     <article>
       <div class="row"><h3>候选权限规则 · {{run.rules.length}}</h3><span v-if="reviewing">已核对 {{checked.length}} / {{run.rules.length}}</span></div>
@@ -153,7 +196,7 @@ async function perform(action:string) {
         <thead><tr><th v-if="reviewing">核对</th><th>资源</th><th>文件路径</th><th>权限</th><th>规则建议</th></tr></thead>
         <tbody><tr v-for="(rule,i) in run.rules" :key="i">
           <td v-if="reviewing"><input type="checkbox" v-model="checked" :value="i" :aria-label="'核对 '+rule.relative_path+' '+rule.action"></td>
-          <td>{{rule.resource_id}}</td><td><code>{{rule.relative_path}}</code></td>
+          <td><small v-if="rule.subject">{{roles[rule.subject] || rule.subject}} · </small>{{rule.resource_id}}</td><td><code>{{rule.relative_path}}</code></td>
           <td><span class="tag" :class="{amber:/write/i.test(rule.action)}">{{rule.action==='read'?'读取':rule.action==='write'?'写入':rule.action}}</span></td>
           <td class="wrap">{{rule.advice}}</td>
         </tr></tbody>
@@ -163,7 +206,7 @@ async function perform(action:string) {
       <template v-if="run.local_review?.length">
         <div class="row">
           <h3>权限复核</h3>
-          <button v-if="run.allowed_actions.includes('approve')" :disabled="store.busy||!!store.syncError" @click="consult">请 DeepSeek 复核</button>
+          <button v-if="permitted.includes('approve')" :disabled="store.busy||!!store.syncError" @click="consult">请 DeepSeek 复核</button>
         </div>
         <p v-if="run.advice">{{run.advice.model}} · {{date(run.advice.ts)}} · {{run.advice.elapsed_ms}} ms · {{run.advice.tokens??'未知'}} tokens · 仅供人工参考</p>
         <p v-else>本地按职责核对，尚无模型建议。管理员可在用户管理中配置密钥，人工审批可直接进行。</p>
@@ -185,12 +228,16 @@ async function perform(action:string) {
           </tr></tbody>
         </table></div>
       </template>
-      <div v-if="run.allowed_actions.length" class="controls">
-        <button v-for="action in run.allowed_actions" :key="action" :class="['stop','reject'].includes(action)?'danger':'primary'"
-          :disabled="store.busy||!!store.syncError||(['submit','approve'].includes(action)&&(!run.rules.length||checked.length!==run.rules.length))"
+      <div v-if="guide" class="decision-guide">
+        <strong>{{store.user?.username}} · {{phases[run.phase]}}</strong>
+        <span>{{guide}}</span>
+      </div>
+      <div v-if="permitted.length" class="controls decisions">
+        <button v-for="action in permitted" :key="action" :class="['stop','reject'].includes(action)?'danger':'primary'"
+          :disabled="store.busy||!!store.syncError||(action==='submit'&&!!store.startBlock)||(['submit','approve'].includes(action)&&(!run.rules.length||checked.length!==run.rules.length))"
           @click="perform(action)">{{label(action)}}</button>
       </div>
     </article>
-    <section class="split"><Chart :run="run"/><Timeline :run="run"/></section>
+    <section class="split"><Chart :run="run" :key="run.id" monitor/><Timeline :run="run"/></section>
   </template>
 </template>

@@ -6,4 +6,5 @@ scripts/data/prepare_power.py text eol=lf
 
 # These packages include byte-level checksums.
 schemas/specs/** -text
-docs/presentation/** -text
+internal/05_*/** -text
+internal/06_*/** -text

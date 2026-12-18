@@ -8,7 +8,7 @@ def test_real_shared_receipts(monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root/"scripts"))
     from summarize_p0 import summary, block
-    folder = root/"docs/development/p0-20261214"
+    folder = root/"internal/06_实验原始记录/p0-20261214"
     result = summary(folder)
     assert result == json.loads((folder/"summary.json").read_bytes())
     assert result["hot_us"]["n"] == 20

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="452" viewBox="0 0 1200 452" role="img" aria-label="整轮中位耗时从 2384.11 降至 308.72 毫秒，主要节省准备时间">
+<title>整轮中位耗时从 2384.11 降至 308.72 毫秒，主要节省准备时间</title>
+<rect width="100%" height="100%" fill="#f5f9ff"/>
+<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<text x="40" y="53" font-size="31" fill="#102d4b" font-weight="700" text-anchor="start" >复用内核防护程序，减少每轮准备时间</text>
+<text x="1160" y="52" font-size="19" fill="#415c75" font-weight="500" text-anchor="end" >同机对照  /  各 10 轮</text>
+<text x="41" y="91" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >三服务实验耗时中位数，单位为毫秒。已排除网页交互与演示等待。</text>
+<rect x="38" y="121" width="1124" height="184" rx="14" fill="white" stroke="none"/>
+<text x="65" y="180" font-size="23" fill="#102d4b" font-weight="600" text-anchor="start" >优化前</text>
+<rect x="191" y="150" width="790" height="42" rx="6" fill="#edf3f8" stroke="none"/>
+<rect x="191" y="150" width="790" height="42" rx="6" fill="#4274c4" stroke="none"/>
+<text x="1128" y="180" font-size="26" fill="#102d4b" font-weight="700" text-anchor="end" >2384.11</text>
+<text x="65" y="253" font-size="23" fill="#102d4b" font-weight="600" text-anchor="start" >优化后</text>
+<rect x="191" y="223" width="790" height="42" rx="6" fill="#edf3f8" stroke="none"/>
+<rect x="191" y="223" width="102.29762888457329" height="42" rx="6" fill="#00786b" stroke="none"/>
+<text x="1128" y="253" font-size="26" fill="#00786b" font-weight="700" text-anchor="end" >308.72</text>
+<text x="45" y="360" font-size="22" fill="#415c75" font-weight="500" text-anchor="start" >整轮耗时</text>
+<text x="45" y="411" font-size="31" fill="#185bcc" font-weight="700" text-anchor="start" >减少 87.05%</text>
+<path d="M327 339V416" fill="none" stroke="#ccdeeb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="359" y="360" font-size="22" fill="#415c75" font-weight="500" text-anchor="start" >其中，防护准备</text>
+<text x="359" y="411" font-size="28" fill="#00786b" font-weight="700" text-anchor="start" >2039.07 → 4.66 ms</text>
+<path d="M761 339V416" fill="none" stroke="#ccdeeb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="798" y="360" font-size="22" fill="#415c75" font-weight="500" text-anchor="start" >其中，处理 96 条数据</text>
+<text x="798" y="411" font-size="28" fill="#102d4b" font-weight="700" text-anchor="start" >61.22 → 62.71 ms</text>
+
+</g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="553" viewBox="0 0 1200 553" role="img" aria-label="采集、分析、报告进程的正常读写与拒绝读取探针">
+<title>采集、分析、报告进程的正常读写与拒绝读取探针</title>
+<rect width="100%" height="100%" fill="#f5f9ff"/>
+<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<text x="38" y="52" font-size="32" fill="#102d4b" font-weight="700" text-anchor="start" >一份用电日报，三条文件边界</text>
+<text x="1162" y="51" font-size="20" fill="#185bcc" font-weight="600" text-anchor="end" >三服务实验</text>
+<text x="50" y="111" font-size="20" fill="#415c75" font-weight="600" text-anchor="start" >服务进程</text>
+<text x="310" y="111" font-size="20" fill="#415c75" font-weight="600" text-anchor="start" >读取</text>
+<text x="613" y="111" font-size="20" fill="#415c75" font-weight="600" text-anchor="start" >写入</text>
+<text x="920" y="111" font-size="20" fill="#415c75" font-weight="600" text-anchor="start" >尝试读取时被拒绝</text>
+<path d="M36 128H1164" fill="none" stroke="#c6d9e6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="36" y="144" width="1128" height="96" rx="10" fill="#fff" stroke="none"/>
+<rect x="900" y="144" width="264" height="96" rx="10" fill="#fff0e8" stroke="none"/>
+<circle cx="77" cy="192" r="23" fill="#e4efff"/>
+<text x="77" y="199" font-size="20" fill="#185bcc" font-weight="700" text-anchor="middle" >01</text>
+<text x="116" y="184" font-size="25" fill="#102d4b" font-weight="700" text-anchor="start" >采集</text>
+<text x="116" y="215" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >collector</text>
+<text x="309" y="184" font-size="23" fill="#102d4b" font-weight="600" text-anchor="start" >设备配置</text>
+<text x="309" y="215" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >device.json</text>
+<path d="M511 192L568 192m-8 -6 8 6 -8 6" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<text x="613" y="184" font-size="23" fill="#00786b" font-weight="600" text-anchor="start" >采样与采集日志</text>
+<text x="613" y="215" font-size="17" fill="#415c75" font-weight="400" text-anchor="start" >readings.jsonl · collector.log</text>
+<text x="924" y="184" font-size="23" fill="#993e16" font-weight="700" text-anchor="start" >用电日报</text>
+<text x="924" y="215" font-size="19" fill="#88431d" font-weight="400" text-anchor="start" >summary.txt</text>
+<rect x="36" y="256" width="1128" height="96" rx="10" fill="#fff" stroke="none"/>
+<rect x="900" y="256" width="264" height="96" rx="10" fill="#fff0e8" stroke="none"/>
+<circle cx="77" cy="304" r="23" fill="#e4efff"/>
+<text x="77" y="311" font-size="20" fill="#185bcc" font-weight="700" text-anchor="middle" >02</text>
+<text x="116" y="296" font-size="25" fill="#102d4b" font-weight="700" text-anchor="start" >分析</text>
+<text x="116" y="327" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >analyzer</text>
+<text x="309" y="296" font-size="23" fill="#102d4b" font-weight="600" text-anchor="start" >原始采样</text>
+<text x="309" y="327" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >readings.jsonl</text>
+<path d="M511 304L568 304m-8 -6 8 6 -8 6" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<text x="613" y="296" font-size="23" fill="#00786b" font-weight="600" text-anchor="start" >分析摘要</text>
+<text x="613" y="327" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >summary.json</text>
+<text x="924" y="296" font-size="23" fill="#993e16" font-weight="700" text-anchor="start" >设备配置</text>
+<text x="924" y="327" font-size="19" fill="#88431d" font-weight="400" text-anchor="start" >device.json</text>
+<rect x="36" y="368" width="1128" height="96" rx="10" fill="#fff" stroke="none"/>
+<rect x="900" y="368" width="264" height="96" rx="10" fill="#fff0e8" stroke="none"/>
+<circle cx="77" cy="416" r="23" fill="#e4efff"/>
+<text x="77" y="423" font-size="20" fill="#185bcc" font-weight="700" text-anchor="middle" >03</text>
+<text x="116" y="408" font-size="25" fill="#102d4b" font-weight="700" text-anchor="start" >报告</text>
+<text x="116" y="439" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >reporter</text>
+<text x="309" y="408" font-size="23" fill="#102d4b" font-weight="600" text-anchor="start" >分析摘要</text>
+<text x="309" y="439" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >summary.json</text>
+<path d="M511 416L568 416m-8 -6 8 6 -8 6" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<text x="613" y="408" font-size="23" fill="#00786b" font-weight="600" text-anchor="start" >用电日报</text>
+<text x="613" y="439" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >summary.txt</text>
+<text x="924" y="408" font-size="23" fill="#993e16" font-weight="700" text-anchor="start" >原始采样</text>
+<text x="924" y="439" font-size="19" fill="#88431d" font-weight="400" text-anchor="start" >readings.jsonl</text>
+<text x="42" y="519" font-size="22" fill="#185bcc" font-weight="600" text-anchor="start" >最后一批采集完成后，系统收回采样和日志写权限，分析与报告继续运行。</text>
+
+</g>
+</svg>

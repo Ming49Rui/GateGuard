@@ -55,13 +55,6 @@ src/gateguard/collector/*.bpf.o
 src/gateguard/collector/*.skel.h
 src/gateguard/collector/libbpf.a
 src/gateguard/collector/collector_loader
-examples/bpf/*/lsm
-examples/bpf/*/*.bpf.o
-examples/bpf/*/*.skel.h
-examples/bpf/*/vmlinux.h
-examples/bpf/*/libbpf.a
-examples/bpf/*/libbpf.pc
-examples/bpf/*/staticobjs/
 src/gateguard/bpf/guard_loader_bundle
 src/gateguard/bpf/atomic_switch_test
 src/gateguard/bpf/.install_state.json
@@ -69,3 +62,9 @@ src/gateguard/bpf/guard_daemon
 src/gateguard/bpf/guard_shared
 runs/
 src/gateguard/collector/vmlinux.h
+
+# Keep local credentials out of Git
+*.dpapi
+*.pfx
+*.p12
+*.crt

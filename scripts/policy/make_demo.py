@@ -39,7 +39,7 @@ def create_demo(root: Path, *, validation_extra: bool = False) -> tuple[Path, di
     root.mkdir(parents=True, exist_ok=False)
     basis_doc = root / "basis/collector-duty.md"
     basis_doc.parent.mkdir()
-    basis_doc.write_bytes((Path(__file__).resolve().parents[2] / "docs/B-permissions.md").read_bytes())
+    basis_doc.write_bytes((Path(__file__).resolve().parents[2] / "docs/03_技术实现/B-permissions.md").read_bytes())
     base = {"schema_version": "3.1", "version": "1", "basis_refs": BASIS}
     subjects = {**base, "catalog_id": "subjects-collector", "subjects": [{"subject_id": "collector",
         "service_id": "collector", "role": "collector", "description": "单个模拟采集服务", "basis_refs": ["team-collector"]}]}

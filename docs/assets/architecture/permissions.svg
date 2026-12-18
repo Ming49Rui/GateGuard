@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="690" viewBox="0 0 1200 690" role="img" aria-label="GateGuard 从申请审核到 Linux 拦截，单采集和三服务两条实验分支">
+<title>GateGuard 从申请审核到 Linux 拦截，单采集和三服务两条实验分支</title>
+<rect width="100%" height="100%" fill="#f5f9ff"/>
+<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<text x="42" y="54" font-size="32" fill="#102d4b" font-weight="700" text-anchor="start" >权限从哪里来，谁来执行？</text>
+<text x="1156" y="50" font-size="18" fill="#415c75" font-weight="600" text-anchor="end" letter-spacing="2">GATEGUARD   /   LINUX</text>
+<rect x="42" y="85" width="281" height="102" rx="12" fill="#fff" stroke="#cae0f3"/>
+<text x="64" y="126" font-size="24" fill="#185bcc" font-weight="700" text-anchor="start" >运维员</text>
+<text x="64" y="163" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >核对并提交文件权限</text>
+<rect x="382" y="85" width="401" height="102" rx="12" fill="#fff" stroke="#cae0f3"/>
+<text x="404" y="126" font-size="24" fill="#185bcc" font-weight="700" text-anchor="start" >审批与发布</text>
+<text x="404" y="163" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >另一名管理员审核，确认后发布</text>
+<rect x="842" y="85" width="316" height="102" rx="12" fill="#fff" stroke="#cae0f3"/>
+<text x="864" y="126" font-size="24" fill="#415c75" font-weight="700" text-anchor="start" >DeepSeek · 可选</text>
+<text x="864" y="163" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >给出风险建议，无发布权</text>
+<path d="M324 136L371 136m-8 -6 8 6 -8 6" fill="none" stroke="#185bcc" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M786 136H834" fill="none" stroke="#415c75" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 6"/>
+<path d="M799 130L790 136L799 142" fill="none" stroke="#415c75" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M584 189L584 244m-6 -8 6 8 6 -8" fill="none" stroke="#185bcc" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<text x="603" y="223" font-size="19" fill="#415c75" font-weight="400" text-anchor="start" >已核对的候选摘要</text>
+<rect x="42" y="252" width="1116" height="104" rx="12" fill="#103860" stroke="none"/>
+<text x="68" y="296" font-size="28" fill="#88f6ee" font-weight="700" text-anchor="start" >Runner</text>
+<text x="68" y="330" font-size="20" fill="#fff" font-weight="400" text-anchor="start" >启动与清理业务进程</text>
+<path d="M331 303L470 303m-8 -6 8 6 -8 6" fill="none" stroke="#67e7dc" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<text x="504" y="296" font-size="28" fill="#88f6ee" font-weight="700" text-anchor="start" >Guard</text>
+<text x="504" y="330" font-size="20" fill="#fff" font-weight="400" text-anchor="start" >安装权限规则，读取内核记录</text>
+<path d="M843 272V337" fill="none" stroke="#51739b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="865" y="296" font-size="22" fill="#fff" font-weight="600" text-anchor="start" >发生异常时</text>
+<text x="865" y="330" font-size="20" fill="#d4e7ff" font-weight="400" text-anchor="start" >清理旧任务，要求重新审批</text>
+<path d="M584 359L584 400m-6 -8 6 8 6 -8" fill="none" stroke="#185bcc" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="42" y="410" width="1116" height="97" rx="12" fill="#dbf5f1" stroke="#9bd9d3"/>
+<text x="66" y="449" font-size="26" fill="#00786b" font-weight="700" text-anchor="start" >Linux 内核  /  BPF LSM</text>
+<text x="66" y="484" font-size="21" fill="#102d4b" font-weight="400" text-anchor="start" >按进程所属 cgroup、目标文件与读写动作检查权限</text>
+<path d="M809 428V488" fill="none" stroke="#92c9c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="834" y="449" font-size="23" fill="#00786b" font-weight="700" text-anchor="start" >允许访问  /  拒绝访问</text>
+<text x="834" y="483" font-size="20" fill="#102d4b" font-weight="400" text-anchor="start" >返回结果，产生审计事件</text>
+<path d="M303 509L303 547m-6 -8 6 8 6 -8" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M877 509L877 547m-6 -8 6 8 6 -8" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="42" y="556" width="539" height="102" rx="12" fill="#fff" stroke="#cae0f3"/>
+<text x="64" y="597" font-size="24" fill="#00786b" font-weight="700" text-anchor="start" >单采集实验   ·   Btrfs</text>
+<text x="64" y="634" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >校验快照，补回已确认记录，复查采样和限权</text>
+<rect x="609" y="556" width="549" height="102" rx="12" fill="#fff" stroke="#cae0f3"/>
+<text x="631" y="597" font-size="24" fill="#00786b" font-weight="700" text-anchor="start" >三服务实验   ·   bpffs</text>
+<text x="631" y="634" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >分开限制三个进程，故障时保留内核检查点</text>
+
+</g>
+</svg>

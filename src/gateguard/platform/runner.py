@@ -12,6 +12,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import uuid
 
 from ..live import atomic_json, read_live
@@ -56,6 +57,9 @@ class RunnerClient:
         if "rejected" in response:
             raise ValueError(response["rejected"])
         return response
+
+    def drill(self, kind=None):
+        return self._call(op="drill", kind=kind)
 
     def start(self, run_id):
         return self._call(op="start", run_id=run_id)
@@ -108,14 +112,82 @@ class Runner:
         self.active = self.child = self.pending = self.stopping = None
 
         self.resident = None
+        self.uses_guard = False
+        self.guard_fault = None
+        self.retry_at = self.failures = 0
+        self.ready_at = None
+        self.drill_proc = None
+        self.lease = None
+
+    def recover_power(self):
+        """Run under runner.lock before accepting requests, after systemd stopped the old unit."""
+        from .resident import Protection
+        lease = Protection.pending(self.state)
+        if not lease:
+            return
+        lease.drain()
+        directory = self.state / lease.run_id
+        path = directory / "result.json"
+        if not path.exists():
+            try:
+                live = read_live(directory / "experiment/live.json")
+            except (FileNotFoundError, ValueError):
+                live = {}
+            result = _snapshot(live, "interrupted")
+            reason = "Runner 异常中断，旧业务已清理，审计可能不完整。请新建实验并重新审批、发布。"
+            result.update(guard_failure=True, runner_interrupted=True, error=reason)
+            result["runtime"].update(mode="idle", message=reason, audit_lost=None)
+            result["counts"]["audit_lost"] = None
+            atomic_json(path, result)
+        lease.finish()
+        print(f"power_recovered run={lease.run_id}", file=sys.stderr, flush=True)
+
+    def _observe(self):
+        if not self.resident or self.resident.poll() is None:
+            return
+        if self.uses_guard and self.guard_fault is None:
+            self.guard_fault = self.resident.pid
+            print(f"guard_exit pid={self.guard_fault} run={self.active}", file=sys.stderr, flush=True)
+        # The workflow closes workers before exiting. Keep both LSM links until then.
+        if not self.uses_guard:
+            print(f"guard_exit pid={self.resident.pid} idle", file=sys.stderr, flush=True)
+            if self.ready_at is not None and time.monotonic() - self.ready_at < 5:
+                self._backoff()
+            self.release()
+
+    def _backoff(self):
+        self.failures = min(self.failures + 1, 5)
+        delay = min(2 ** self.failures, 30)
+        self.retry_at = time.monotonic() + delay
+        print(f"guard_retry delay={delay}s", file=sys.stderr, flush=True)
 
     def warm(self):
         from .resident import Resident
-        if self.resident and self.resident.poll() is not None:
-            self.release()
+        self._observe()
+        if self.guard_fault is not None or time.monotonic() < self.retry_at:
+            raise RuntimeError("Guard 正在恢复，请稍后重试")
         if not self.resident:
-            self.resident = Resident()
+            try:
+                self.resident = Resident()
+            except (OSError, RuntimeError):
+                self._backoff()
+                raise
+            self.ready_at = time.monotonic()
+            print(f"guard_ready pid={self.resident.pid}", file=sys.stderr, flush=True)
         return self.resident
+
+    def maintain(self):
+        self.reap()
+        if self.drill_proc:
+            self.drill_proc.poll()
+        if self.resident:
+            if self.ready_at is not None and time.monotonic() - self.ready_at >= 5:
+                self.failures = 0
+        elif time.monotonic() >= self.retry_at:
+            try:
+                self.warm()
+            except (OSError, RuntimeError) as exc:
+                print(f"guard_unavailable: {exc}", file=sys.stderr, flush=True)
 
     def release(self):
         if self.resident:
@@ -132,9 +204,11 @@ class Runner:
         )
 
     def _start(self, run_id, power=False):
-        if self.active:
-            raise ValueError("已有实验正在运行")
+        if self.active or (self.drill_proc and self.drill_proc.poll() is None):
+            raise ValueError("已有实验或演示正在运行")
         directory = self.state / run_id
+        if power:
+            channel = self.warm()
         try:
             directory.mkdir(mode=0o710)
         except FileExistsError:
@@ -146,14 +220,22 @@ class Runner:
             directory.chmod(0o710)
         if power:
             script = Path(__file__).resolve().parents[3] / "deploy/platform/power_acceptance.py"
-            channel = self.warm()
             fds = (channel.write_fd, channel.read_fd)
-            self.child = subprocess.Popen(
-                [sys.executable, str(script), "--public" if power == "public" else "--platform",
-                 str(directory / "experiment"), str(channel.pid), *map(str, fds)],
-                pass_fds=fds, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, umask=0o022)
+            from .resident import Protection
+            self.lease = Protection.begin(self.state, run_id, channel.links)
+            try:
+                self.child = subprocess.Popen(
+                    [sys.executable, str(script), "--public" if power == "public" else "--platform",
+                     str(directory / "experiment"), str(channel.pid), *map(str, fds)],
+                    env=dict(os.environ, GG_POWER_TOKEN=self.lease.token),
+                    pass_fds=fds, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, umask=0o022)
+            except OSError:
+                self.lease.finish()
+                self.lease = None
+                raise
         else:
             self.child = self._launch(directory / "experiment")
+        self.uses_guard = bool(power)
         self.active = run_id
         return _snapshot({}, "starting")
 
@@ -162,17 +244,19 @@ class Runner:
         return read_live(path) if path.is_file() else {}
 
     def reap(self):
+        self._observe()
         if self.child is None or (code := self.child.poll()) is None:
             return
         self.child.stdin.close()
-        if self.resident and code:
+        self._observe()
+        if self.uses_guard and (code or self.guard_fault is not None):
             # A failed client may leave unread replies or a partially staged bank.
             self.release()
         directory = self.state / self.active
         try:
             live = self._live()
             phase = live.get("runtime", {}).get("state")
-            if code or phase not in {"completed", "stopped"}:
+            if self.guard_fault is not None or code or phase not in {"completed", "stopped"}:
                 phase = "failed"
             result = _snapshot(live, phase)
             if phase == "failed":
@@ -180,9 +264,19 @@ class Runner:
                 result["error"] = f"实验进程退出（{code}），请检查运行服务日志"
                 if failure.is_file():
                     result["error"] = json.loads(failure.read_text(encoding="utf-8"))["message"][:500]
+            if self.guard_fault is not None:
+                result.update(guard_failure=True, guard_pid=self.guard_fault,
+                              error="常驻 Guard 异常退出，本次实验已停止，审计可能不完整。请新建实验并重新审批、发布。")
+                result["runtime"].update(message=result["error"], mode="idle", audit_lost=None)
+                result["counts"]["audit_lost"] = None
             atomic_json(directory / "result.json", result)
+            if self.lease:
+                self.lease.finish()
+                self.lease = None
         finally:
             self.active = self.child = self.pending = self.stopping = None
+            self.uses_guard = False
+            self.guard_fault = None
 
     def _status(self, run_id):
         if run_id != self.active:
@@ -197,6 +291,12 @@ class Runner:
             # Wait for the exit code before claiming a successful completion.
             phase = "finishing"
         status = _snapshot(live, phase)
+        if self.guard_fault is not None:
+            status.update(allowed_actions=[], guard_failure=True, phase="finishing")
+            status["counts"]["audit_lost"] = None
+            status["runtime"].update(active=False, fresh=False, mode="idle",
+                                     message="常驻 Guard 异常退出，正在停止实验并清理进程。")
+            return status
         if self.pending and any(r.get("request_id") == self.pending for r in status["receipts"]):
             self.pending = None
         if self.stopping or phase == "finishing":
@@ -229,7 +329,25 @@ class Runner:
         self.stopping = action in {"reject", "stop"}
         return {**status, "request_id": self.pending, "allowed_actions": [] if self.stopping else ["stop"]}
 
+    def _drill(self, kind):
+        path = self.state / "drill.json"
+        busy = self.drill_proc is not None and self.drill_proc.poll() is None
+        if kind is not None:
+            if kind not in ("guard", "runner", "both") or busy or self.active:
+                raise ValueError("演示类型无效或已有实验在运行")
+            atomic_json(path, dict(state="running", kind=kind, steps=[]))
+            self.drill_proc = subprocess.Popen(
+                [sys.executable, "-BPm", "gateguard.platform.fault_demo", kind, str(path)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            busy = True
+        data = json.loads(path.read_bytes()) if path.exists() else dict(state="idle", steps=[])
+        if not busy and data["state"] == "running":
+            data["state"] = "failed"
+        return data
+
     def dispatch(self, request):
+        if set(request) == {"op", "kind"} and request["op"] == "drill":
+            return self._drill(request["kind"])
         op, run_id = request.get("op"), request.get("run_id")
         if not isinstance(run_id, str) or not re.fullmatch("[0-9a-f]{32}", run_id):
             raise ValueError("实验编号无效")
@@ -304,16 +422,17 @@ def main():
     signal.signal(signal.SIGINT, shutdown)
     with (args.state / "runner.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as server:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        runner.recover_power()
         if args.socket.is_socket():
             args.socket.unlink()
         server.bind(str(args.socket))
         os.chown(args.socket, 0, web.pw_gid)
         args.socket.chmod(0o660)
-        runner.warm()
+        runner.maintain()
         server.listen(16)
         server.settimeout(.5)
         while not stopping:
-            runner.reap()
+            runner.maintain()
             try:
                 conn, _ = server.accept()
             except TimeoutError:
