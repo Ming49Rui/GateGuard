@@ -48,12 +48,12 @@ onUnmounted(()=>{alive=false;clearTimeout(timer)})
     <h2>管理进程退出后，文件还安全吗？</h2>
     <p>用临时三服务实例回放公开数据，模拟审批并发布隔离策略。所有信号只发给测试进程。正式审批和实验历史保持不变。</p>
   </article>
-  <p v-if="store.active">请先结束当前实验，再启动演示。</p>
+  <p v-if="store.running">请先结束当前实验，再启动演示。</p>
   <div class="choices">
     <article v-for="item in cases" :key="item.key" :class="{chosen:selected===item}">
       <component :is="item.icon" :size="23"/><h3>{{item.title}}</h3>
       <p>{{item.note}}</p>
-      <button class="primary" :disabled="busy || !!store.active || error" @click="start(item)">
+      <button class="primary" :disabled="busy || !!store.running || error" @click="start(item)">
         {{busy && selected===item?'验证中…':'开始演示'}}
       </button>
     </article>

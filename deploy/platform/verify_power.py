@@ -13,6 +13,10 @@ from gateguard.platform.runner import Runner, RunnerClient
 def verify(state, recovery=None, public=False):
     runner = Runner(state, 65534, 65534)
     class Local(RunnerClient):
+        # This test exercises the previous direct three-worker harness.
+        # verify_tasks.py covers the new, standard-bound execution path.
+        start_task = None
+
         def _call(self, **request):
             return runner.dispatch(request)
 
@@ -51,11 +55,12 @@ def verify(state, recovery=None, public=False):
     run = wait("awaiting_submit")
     assert run["rules"]
     if not recovery:
-        assert len(run["rules"]) == 7
+        assert len(run["rules"]) == 8
     body = dict(candidate_sha256=run["candidate_sha256"])
-    assert owner.post(url+"/submit", json=body).status_code == 200
+    submit = body if recovery else dict(body,reload_config=True,reason="verify configuration refresh")
+    assert owner.post(url+"/submit", json=submit).status_code == 200
     assert owner.post(url+"/approve", json=body).status_code == 403
-    assert admin.post(url+"/approve", json=body).status_code == 200
+    assert admin.post(url+"/approve", json=dict(body,reason="verified")).status_code == 200
     wait("awaiting_publish")
     assert admin.post(url+"/publish", json={"candidate_sha256":"0"*64}).status_code == 409
     assert admin.post(url+"/publish", json=body).status_code == 200

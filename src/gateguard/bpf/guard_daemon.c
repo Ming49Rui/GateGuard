@@ -33,7 +33,10 @@
 #include <bpf/bpf.h>
 #ifdef GG_SHARED
 #include "shared.skel.h"
-#define SLOTS 6
+#define SLOTS (2 * GG_MAX_SERVICES)
+#include <dirent.h>
+#include <fcntl.h>
+#include <limits.h>
 #else
 #include "guard.skel.h"
 #define SLOTS 2
@@ -60,7 +63,11 @@ static int audit_event(void *ctx, void *data, size_t size) {
 }
 
 #define MAX_LINE 4096
+#ifdef GG_SHARED
+#define MAX_ROOTS GG_MAX_FILES
+#else
 #define MAX_ROOTS 8
+#endif
 #define PATH_MAX_LEN 256
 #define MAX_ROOT_LEN 200
 #define MAX_RULES 4096
@@ -227,6 +234,15 @@ static void close_gen(int slot)
     }
 }
 
+#ifdef GG_SHARED
+static __u32 hash_path(const char *path)
+{
+    __u32 h = 2166136261u;
+    while (*path) h = (h ^ (unsigned char)*path++) * 16777619u;
+    return h;
+}
+#endif
+
 static int build_generation(int slot, char *err, size_t errlen)
 {
     int *fds = gens[slot];
@@ -261,6 +277,18 @@ static int build_generation(int slot, char *err, size_t errlen)
     strncpy((char *)(meta + 24), bundle_pv, 31);
     if (bpf_map_update_elem(fds[1], &zero, meta, BPF_ANY)) { snprintf(err, errlen, "meta"); return -1; }
 
+#ifdef GG_SHARED
+    struct gg_scope_key root_key = {0};
+    struct gg_scope_val root_val = { .root_len = strlen(bundle_live_root) };
+    if (root_val.root_len >= MAX_ROOT_LEN) return -1;
+    memcpy(root_val.root_path, bundle_live_root, root_val.root_len);
+    if (bpf_map_update_elem(fds[2], &root_key, &root_val, BPF_NOEXIST)) return -1;
+    for (int i = 0; i < n_files; i++) {
+        struct gg_scope_key fk = { .idx = hash_path(files[i].rel), .reserved = 1 };
+        struct gg_scope_val fv = { .resource_hash = files[i].resource_hash };
+        if (bpf_map_update_elem(fds[2], &fk, &fv, BPF_NOEXIST)) return -1;
+    }
+#else
     for (int i = 0; i < n_scopes; i++) {
         struct gg_scope_key sk = { .idx = (__u32)i, .reserved = 0 };
         struct gg_scope_val sv; memset(&sv, 0, sizeof(sv));
@@ -274,6 +302,7 @@ static int build_generation(int slot, char *err, size_t errlen)
         if (bpf_map_update_elem(fds[2], &sk, &sv, BPF_ANY)) { snprintf(err, errlen, "scope"); return -1; }
     }
 
+#endif
     /* inode：先登记全部受保护文件（权限 0），再由规则置位 */
     for (int i = 0; i < n_files; i++) {
         struct stat st;
@@ -299,9 +328,79 @@ static int build_generation(int slot, char *err, size_t errlen)
 
 /* 把某槽的 5 个 fd 填入外层，并原子切换 */
 #ifdef GG_SHARED
-// One trusted supervisor, one group of three cgroups, one atomic commit.
-// Reuse of the inactive bank is serialized at worker barriers.
-static __u64 members[3];
+// The registered cgroups and protected files cannot shrink during hot swaps.
+// Role names sorted by byte value make assignments independent of readdir order.
+struct registry {
+    int count, file_count;
+    char names[GG_MAX_SERVICES][26];
+    __u64 targets[GG_MAX_SERVICES];
+    char paths[GG_MAX_FILES][240];
+    __u32 resources[GG_MAX_FILES];
+};
+static struct registry members;
+
+static int compare_role(const void *a, const void *b) { return strcmp(a, b); }
+
+static int load_roles(const char *path, struct registry *reg)
+{
+    DIR *dir = opendir(path);
+    if (!dir) return -1;
+    struct dirent *e;
+    errno = 0;
+    while ((e = readdir(dir))) {
+        const char *name = e->d_name;
+        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
+        size_t n = strlen(name);
+        struct stat st;
+        if (reg->count >= GG_MAX_SERVICES || n > 25 || name[0] < 'a' || name[0] > 'z'
+                || strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") != n
+                || fstatat(dirfd(dir), name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode)) {
+            closedir(dir);
+            return -1;
+        }
+        memcpy(reg->names[reg->count++], name, n+1);
+    }
+    int rc = errno;
+    closedir(dir);
+    if (rc || !reg->count) return -1;
+    qsort(reg->names, reg->count, sizeof(reg->names[0]), compare_role);
+    return 0;
+}
+
+static int check_catalog(struct registry *next, int first)
+{
+    if (!n_files || n_files > GG_MAX_FILES || n_files != n_scopes
+        || (!first && n_files != next->file_count) || bundle_live_root[0] != '/') return -1;
+    next->file_count = n_files;
+    for (int i=0; i<n_files; ++i) {
+        char prefix[MAX_LINE];
+        const char *key = scopes[i].root_relative;
+        if (!key[0] || strchr(key, '/') || hash_path(key) != files[i].resource_hash
+            || files[i].resource_hash != scopes[i].resource_hash) return -1;
+        int len = snprintf(prefix, sizeof(prefix), "%s/%s/", bundle_live_root, key);
+        if (len <= 0 || len >= sizeof(files[i].rel) || strncmp(files[i].rel, prefix, len)
+            || strchr(files[i].rel + len, '/')) return -1;
+        char actual[PATH_MAX];
+        struct stat st;
+        if (!realpath(files[i].rel, actual) || strcmp(files[i].rel, actual)
+            || stat(actual, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1) return -1;
+        for (int j=0; j<i; j++)
+            if (files[i].resource_hash == files[j].resource_hash) return -1;
+        if (first) {
+            strcpy(next->paths[i], files[i].rel);
+            next->resources[i] = files[i].resource_hash;
+        } else if (strcmp(next->paths[i], files[i].rel)
+                || next->resources[i] != files[i].resource_hash) return -1;
+    }
+    for (int i=0; i<n_rules; i++) {
+        const char *path = rules[i].v.relative_path;
+        if (hash_path(path) != rules[i].k.path_hash) return -1;
+        int j = 0;
+        while (j<n_files && files[j].resource_hash != rules[i].k.resource_hash) ++j;
+        if (j==n_files || strcmp(files[j].rel, path)) return -1;
+    }
+    return 0;
+}
 static int bound;
 
 static void clear_group(void)
@@ -324,37 +423,40 @@ static void clear_group(void)
 static void install_group(const char *dir)
 {
     __u32 bank = 1 - active_slot, zero = 0;
-    __u64 next[3];
-    static const char *roles[] = {"collector", "analyzer", "reporter"};
+    struct registry next = {0};
+    if (load_roles(dir, &next) || (bound && members.count != next.count)) {
+        reply("GROUP_FAILED roles"); return;
+    }
     char err[64] = "invalid_bundle";
-    int routes = bpf_map_create(BPF_MAP_TYPE_HASH,"gg_routes",8,4,3,NULL);
+    int routes = bpf_map_create(BPF_MAP_TYPE_HASH,"gg_routes",8,4,GG_MAX_SERVICES,NULL);
     if (routes < 0) { reply("GROUP_FAILED routes"); return; }
-    for (__u32 i=0; i<3; i++) {
-        __u32 slot = bank*3 + i;
+    for (int i=0; i<next.count; i++) {
+        __u32 slot = bank*GG_MAX_SERVICES + i;
         char path[MAX_LINE], version[32];
-        snprintf(version,sizeof(version),"power-%s",roles[i]);
-        if (snprintf(path,sizeof(path),"%s/%s",dir,roles[i]) >= (int)sizeof(path)
-            || parse_bundle(path) || strcmp(bundle_pv, version) || n_scopes!=5 || n_files!=5
-            || (bound && members[i]!=bundle_target)) goto failed;
-        next[i] = bundle_target;
-        if (bpf_map_update_elem(routes,&next[i],&slot,BPF_NOEXIST)) goto failed;
+        snprintf(version,sizeof(version),"power-%.25s",next.names[i]);
+        if (snprintf(path,sizeof(path),"%s/%s",dir,next.names[i]) >= (int)sizeof(path)
+            || parse_bundle(path) || strcmp(bundle_pv, version)
+            || check_catalog(&next, i==0)) goto failed;
+        next.targets[i] = bundle_target;
+        if (bpf_map_update_elem(routes,&next.targets[i],&slot,BPF_NOEXIST)) goto failed;
         if (build_generation(slot,err,sizeof(err))) goto failed;
         if (bpf_map__update_elem(skel->maps.gen_meta,&slot,4,&gens[slot][1],4,BPF_ANY)
             || bpf_map__update_elem(skel->maps.gen_scope,&slot,4,&gens[slot][2],4,BPF_ANY)
             || bpf_map__update_elem(skel->maps.gen_rules,&slot,4,&gens[slot][3],4,BPF_ANY)
             || bpf_map__update_elem(skel->maps.gen_inode,&slot,4,&gens[slot][4],4,BPF_ANY)) goto failed;
     }
+    if (bound && memcmp(&members, &next, sizeof(next))) goto failed;
     struct gg_active_val av = {.slot=bank, .install_epoch=active_epoch+1};
     if (bpf_map__update_elem(skel->maps.gen_target,&bank,4,&routes,4,BPF_ANY)
         || bpf_map_update_elem(bpf_map__fd(skel->maps.gg_active),&zero,&av,BPF_ANY)) goto failed;
-    memcpy(members,next,sizeof(next));
+    members = next;
     bound=1; active_slot=bank; active_epoch=av.install_epoch;
     close(routes);
     reply("GROUP_OK epoch=%llu bank=%u",(unsigned long long)active_epoch,bank);
     return;
 failed:
     close(routes);
-    for (int i=0; i<3; i++) close_gen(bank*3+i);
+    for (int i=0; i<GG_MAX_SERVICES; i++) close_gen(bank*GG_MAX_SERVICES+i);
     reply("GROUP_FAILED %s",err);
 }
 #else

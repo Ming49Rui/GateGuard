@@ -121,7 +121,13 @@ files += [Path("schemas/specs/collector-v2") / name for name in (
 files += [Path("deploy/platform") / f"{name}.service.in" for name in ("runner", "web")]
 files += [pkg / "power.py", pkg / "platform/power_policy.py",
           Path("deploy/platform/power_acceptance.py"), Path("data/inputs/pwr-n2-holdout-001/readings.jsonl")]
-files += [pkg / "platform/advisor.py", pkg / "platform/review_skill/SKILL.md"]
+files += [pkg / "platform/standards.py", pkg / "platform/power_catalog.json",
+          pkg / "platform/energy_data.py", Path("deploy/platform/task_lab.py"), Path("deploy/platform/verify_scale.py"),
+          Path("deploy/platform/verify_tasks.py"), Path("deploy/platform/verify_multi.py")]
+files += [Path("deploy/platform") / name for name in (
+    "benchmark_linux.py", "verify_continuity.py", "verify_hot.py", "verify_resilience.py",
+)]
+files += [pkg / "platform/advisor.py", pkg / "platform/review_skill/SKILL.md", pkg / "platform/review_skill/generation.md"]
 files += [Path("data/public/uci235-20061217.jsonl"), Path("data/public/README.md")]
 dist = Path("frontend/dist")
 files += [dist / "mark.svg", dist / "index.html"]
@@ -139,6 +145,20 @@ for name in assets:
     files.append(dist / "assets" / name)
 for path in files:
     copy(src / path, stage / path)
+# Operator-supplied energy windows are never bundled in public releases.
+import hashlib
+for name, digest in (
+    ("ett.jsonl", "d6f412bd92f408b1180cc668f9804ee6cbdfa08125ad83f1195790111a24efda"),
+    ("kelmarsh.jsonl", "c9856d2340405edfb02d0f8b176ce7f7255d8e07ca129fc0e2f96020b771f5a2"),
+):
+    for source in (src/"data/energy"/name, src/"artifacts/energy"/name):
+        if not source.exists():
+            continue
+        target = stage/"data/energy"/name
+        copy(source, target)
+        if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            sys.exit(f"Unexpected energy sample digest: {name}")
+        break
 if sys.argv[3]:
     wheelhouse = Path(sys.argv[3])
     allowed = {"pip", "gunicorn", "packaging", "flask", "flask_sock", "simple_websocket", "wsproto",

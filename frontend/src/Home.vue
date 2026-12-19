@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Activity, ArrowUpRight, ArrowRight, ChevronRight, CircleCheck, Clock3, Database, FileLock2, Maximize, Minimize, Network, Plus, ShieldBan, ShieldCheck, ShieldQuestion, XCircle, Zap } from 'lucide-vue-next'
-import { actions, date, phases, terminal, useSession, reviewHint } from './store'
+import { datasetName, tasks, actions, date, phases, terminal, useSession, reviewHint } from './store'
 import GridArt from './GridArt.vue'
 import Chart from './Chart.vue'
 import './overview.css'
@@ -23,7 +23,7 @@ const badge = computed(()=>{
   return phases[run.value.phase] || run.value.phase
 })
 const stage = computed(()=>!store.synced && !run.value?'等待同步': current.value?'当前实验':run.value?'最近实验':'尚未启动')
-const scenario = computed(()=>measured.value?'电表实测回放':power.value?'双表合成回放':'单采集实验')
+const scenario = computed(()=>run.value?datasetName(run.value)+(run.value.task?' · '+tasks[run.value.task]:''):'待选择')
 const viewRun = computed(()=>run.value ? '/experiment/'+encodeURIComponent(run.value.id) : '/experiment')
 const next = computed(()=>{
   const r=run.value
@@ -36,9 +36,11 @@ const samples=computed(()=>run.value?.counts?.samples)
 const metrics=computed(()=>{
   const r=run.value
   return [
-    {icon:Database,label:'采集样本',value:samples.value,unit:power.value?'/ 96 条':'条'},
+    {icon:Database,label:'采集样本',value:samples.value,unit:power.value?(r?.dataset==='kelmarsh'?'/ 90 条':'/ 96 条'):'条'},
+    r?.dataset==='ett'?{icon:Zap,label:'最近油温',value:r.telemetry.at(-1)?.oil_temperature,unit:'原始值'}:
+    r?.dataset==='kelmarsh'?{icon:Zap,label:'最近功率',value:r.telemetry.at(-1)?.active_power_kw,unit:'kW'}:
     measured.value ? {icon:Zap,label:'累计用电',value:r?.demand?.energy_kwh.toFixed(2),unit:'kWh'} :
-      {icon:Zap,label:'最近电压',value:r?.telemetry.at(-1)?.voltage_v.toFixed(1),unit:'V'},
+      {icon:Zap,label:'最近电压',value:r?.telemetry.at(-1)?.voltage_v?.toFixed(1),unit:'V'},
     {icon:Activity,label:'文件访问',value:r?.counts?.events,unit:'次'},
     {icon:ShieldBan,label:'越权拦截',value:r?.counts?.blocked,unit:'次'},
   ]
@@ -118,7 +120,7 @@ onUnmounted(()=>{
       </div>
     </section>
 
-    <section v-if="power" class="monitor-panel flow-panel">
+    <section v-if="power && (!run?.task || run.task==='daily') && !['ett','kelmarsh'].includes(run?.dataset||'')" class="monitor-panel flow-panel">
       <div class="network-view">
         <div class="pane-title"><Network/><h3>数据流与权限</h3>
           <small v-if="revoked">采样与日志写权限已收回</small>
@@ -152,7 +154,7 @@ onUnmounted(()=>{
         <div class="pane-title"><h3>{{role.name}}服务</h3><small v-if="detail?.pid">PID {{detail.pid}}</small></div>
         <div class="permission-list">
           <small>{{role.key==='collector' && revoked?'末批后的权限':'策略规则'}}</small>
-          <div v-for="r in rules" :key="r.resource_id+r.action" :class="{withdrawn:revoked&&r.action==='write'&&role.key==='collector'}">
+          <div v-for="r in rules" :key="r.rule_id||r.resource_id+r.action" :class="{withdrawn:revoked&&r.action==='write'&&role.key==='collector'}">
             <span>{{r.action==='read'?'读':revoked&&role.key==='collector'?'写已收回':'写'}}</span>
             <code>{{r.relative_path}}</code>
           </div>
@@ -164,12 +166,12 @@ onUnmounted(()=>{
     </section>
 
     <section v-else class="monitor-panel single">
-      <div class="pane-title"><Network/><h3>{{run?'单采集实验':'实验工作台'}}</h3></div>
+      <div class="pane-title"><Network/><h3>{{run?scenario:'实验工作台'}}</h3></div>
       <p v-if="run">{{run.message || badge}}</p>
       <p v-else>选择实测数据回放，观察采集、分析、报告三个服务的读写权限。单采集实验可验证文件恢复。</p>
       <div class="single-summary" v-if="run">
-        <span>候选权限 {{run.rules.length}} 条</span><span>快照恢复点 {{run.recovery?.points ?? '—'}}</span>
-        <span>已补回 {{run.recovery?.replayed ?? '—'}} 条</span>
+        <span>候选权限 {{run.rules.length}} 条</span><span v-if="!power">快照恢复点 {{run.recovery?.points ?? '—'}}</span>
+        <span v-if="!power">已补回 {{run.recovery?.replayed ?? '—'}} 条</span>
       </div>
       <RouterLink to="/history" v-else>实验记录<ChevronRight/></RouterLink>
     </section>

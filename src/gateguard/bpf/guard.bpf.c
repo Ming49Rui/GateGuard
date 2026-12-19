@@ -65,7 +65,12 @@ struct gg_rule_val {
 
 /* scope：按资源根登记，内核用前缀匹配把一次访问归到 resource_id。
  * key 为序号（0..MAX_SCOPE-1），value 带资源根绝对路径与其 hash。 */
+#ifdef GG_SHARED
+// A single live root fences every registered service. File lookup is O(1).
+#define MAX_SCOPE 1
+#else
 #define MAX_SCOPE 8
+#endif
 #define MAX_ROOT_LEN 200
 
 struct gg_scope_key {
@@ -100,9 +105,9 @@ struct inner_rules_def {
     __type(value, struct gg_rule_val);
 };
 
-// Two banks. Shared builds route each cgroup to one of three independent slots.
+// Two banks. Shared builds route each cgroup to one independent slot.
 #ifdef GG_SHARED
-#define GG_SLOTS 6
+#define GG_SLOTS (2 * GG_MAX_SERVICES)
 #else
 #define GG_SLOTS 2
 #endif
@@ -113,7 +118,7 @@ struct {
 #ifdef GG_SHARED
     __array(values, struct {
         __uint(type, BPF_MAP_TYPE_HASH);
-        __uint(max_entries, 3);
+        __uint(max_entries, GG_MAX_SERVICES);
         __type(key, __u64);
         __type(value, __u32);
     });
@@ -311,6 +316,15 @@ static __always_inline int check_path(struct file *file, const char *path, __u32
     __u32 rh = 0;
     if (!resolve_resource(scope_map, path, &rh))
         return 0;   // 不属于任何受保护资源根 -> 放行
+
+#ifdef GG_SHARED
+    struct gg_scope_key file_key = { .idx = ph, .reserved = 1 };
+    struct gg_scope_val *entry = bpf_map_lookup_elem(scope_map, &file_key);
+    if (entry)
+        rh = entry->resource_hash;
+    // Unknown paths under the live root have no valid rule. The exact
+    // path comparison below also rejects a hash collision.
+#endif
 
     // 5. rules 检查
     void *rules_map = bpf_map_lookup_elem(&gen_rules, &slot);

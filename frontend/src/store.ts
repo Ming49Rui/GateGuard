@@ -12,16 +12,34 @@ export interface User {
 type Mode = 'linux' | 'offline'
 interface Session { user: User | null; csrf: string; mode?: Mode }
 export interface Audit { id: number; ts: string; username: string; action: string; detail: string }
-export type Finding={id:number;risk:'low'|'medium'|'high';reason:string;suggestion:string}
+export type Finding={id:number;decision?:'grant'|'omit';risk:'low'|'medium'|'high';reason:string;suggestion:string}
+export type Task = 'collect'|'daily'|'diagnose'
+export const tasks:Record<Task,string>={collect:'日常采集',daily:'日报生成',diagnose:'异常复核'}
+export const datasets:Record<string,string>={uci235:'居民用电',synthetic:'双表合成',ett:'ETT 变压器',kelmarsh:'Kelmarsh 风电'}
+export function datasetName(run:Run) {
+  return run.service==='power' ? datasets[run.dataset||'synthetic']||run.dataset : '单采集实验'
+}
+export const roleNames:Record<string,string>={collector:'采集',analyzer:'分析',reporter:'报告',diagnostician:'诊断'}
+export interface Option {subject:string;stage:string;resource_id:string;relative_path:string;action:string;rule_id:string;required:boolean;advice:string}
 export interface Run {
+  local_ids?:string[]
+  task?: Task
+  options?:Option[]
+  submitted_rules?:Option[]
+  standard?:{version:string}
+  standard_notice?:string
+  diagnostic?:{before:string;during:string;after:string;held?:string;device?:string;start?:string;end?:string;pid:number}
+
+  basis?: {source:'history'|'trial';run_id?:string;counts:Record<string,number>}
+  submission_note?: string
   local_review: Finding[]
-  advice?: {items:Finding[];sha256:string;ts:string;model:string;elapsed_ms:number;tokens:number|null}
+  advice?: {proposed_ids?:string[];missing_required?:string[];items:Finding[];sha256:string;ts:string;model:string;elapsed_ms:number;tokens:number|null}
   id: string
   created_at: string
   updated_at: string
   applicant: string
   service: string
-  stages?: {name:string;events:number;denied:number;probe:string;pid?:number;processed?:number;overlap_ms?:number}[]
+  stages?: {name:string;events:number;denied:number;probe:string;pid?:number;processed?:number;total?:number;overlap_ms?:number}[]
   counts?: {samples:number;events:number;blocked:number}
   reviewer?: string
   eligible_reviewers?: string[]
@@ -31,7 +49,7 @@ export interface Run {
   phase: string
   mode: Mode
   candidate_sha256: string
-  rules: {subject?:string; resource_id:string; relative_path:string; action:string; advice:string}[]
+  rules: {subject?:string;rule_id?:string; resource_id:string; relative_path:string; action:string; advice:string}[]
   allowed_actions: string[]
   events: Pick<Audit,'ts'|'action'|'detail'>[]
   message: string
@@ -39,7 +57,7 @@ export interface Run {
   initial_epoch?: number
   guard_epoch?: number
   demand?: {energy_kwh:number;peak_kw:number;peak_at:string;high_periods:number;longest_minutes:number;high_now:boolean}
-  telemetry: {ts:string; voltage_v:number; current_a:number; active_power_kw?:number}[]
+  telemetry: {ts:string; source_time?:string; oil_temperature?:number; voltage_v:number; current_a:number; active_power_kw?:number}[]
   protection: boolean
   guard_failure?: boolean
   recovery?: {state:string;points:number;point?:string;confirmed?:number;replayed?:number;lost?:number;rto_ms?:number;generation?:number;rejected?:number}
@@ -52,7 +70,7 @@ export function reviewHint(run:Run) {
   return '等待超级管理员审核 · 可审核账号　'+run.eligible_reviewers.join('、')
 }
 export const phases: Record<string,string> = {
-  starting:'启动中', collecting:'采集中', awaiting_submit:'待提交', awaiting_review:'待审核',
+  queued:'等待试跑', queued_publish:'等待正式执行', starting:'启动中', collecting:'采集中', awaiting_submit:'待提交', awaiting_review:'待审核',
   awaiting_publish:'待发布', publishing:'发布中', awaiting_recovery:'完整性监测', monitoring:'恢复后采样',
   completed:'已完成', stopped:'已停止', rejected:'已驳回', failed:'失败', interrupted:'已中断',
   testing:'验证中', recovering:'恢复中',
@@ -83,7 +101,8 @@ export const useSession = defineStore('session', () => {
   const mode = ref<Mode>('offline')
   const runs = ref<Run[]>([])
   const admin = computed(()=>user.value?.role === 'superooter')
-  const active = computed(()=>runs.value.find(r=>!terminal(r)))
+  const active = computed(()=>runs.value.find(r=>!terminal(r)&&r.applicant===user.value?.username))
+  const running = computed(()=>runs.value.find(r=>['starting','collecting','publishing','testing','recovering','monitoring','awaiting_recovery'].includes(r.phase)))
   const pending = computed(()=>runs.value.filter(r=>r.phase==='awaiting_review'||r.phase==='awaiting_publish'))
   const syncError = ref('')
   const startBlock = ref('')
@@ -156,17 +175,17 @@ export const useSession = defineStore('session', () => {
     try { await task() } catch { /* api reports failures */ }
     finally { busy.value = false }
   }
-  async function execute(run?:Run, action='start', reason='') {
+  async function execute(run?:Run, action='start', reason='', reloadConfig?:boolean, selected?:string[], scenario?:{task:Task;dataset:string}) {
     const path = run ? 'runs/'+encodeURIComponent(run.id)+'/'+action : 'runs'
-    const data = run ? {candidate_sha256:run.candidate_sha256, ...(reason ? {reason}:{})}
-      : action==='public'?{service:'power',dataset:'uci235'} : action==='power'?{service:'power'}:{}
+    const data = run ? {selected,reload_config:reloadConfig,candidate_sha256:run.candidate_sha256, ...(reason ? {reason}:{})}
+      : scenario?{service:'power',...scenario}:{}
     const {run: updated} = await api<{run: Run}>(path, data)
     request++
     runs.value = [updated,...runs.value.filter(r=>r.id!==updated.id)]
     await refresh()
     return updated
   }
-  return { user, mode, runs, admin, active, pending, syncError, startBlock, switched, synced, busy, api, refresh, mutate, execute, session,
+  return { user, mode, runs, admin, active, running, pending, syncError, startBlock, switched, synced, busy, api, refresh, mutate, execute, session,
     async restore() { session(await api<Session>('session')) },
     async login(data: object) { session(await api<Session>('login',data)) },
   }

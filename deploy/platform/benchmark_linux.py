@@ -17,6 +17,12 @@ import tempfile
 import time
 import uuid
 
+# -P excludes the script directory. Resolve only this trusted test copy
+# for the coordinator and its independently launched probe processes.
+if __name__ == "__main__":
+    here = Path(__file__).resolve().parent
+    sys.path[:0] = [str(here), str(here.parents[1] / "src")]
+
 import power_acceptance as lab
 from gateguard.power import PUBLIC_HASH, PUBLIC_FILE, VALUES, replay, worker
 

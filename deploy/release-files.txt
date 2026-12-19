@@ -362,6 +362,7 @@ src/gateguard/platform/fault_demo.py
 src/gateguard/platform/power_policy.py
 src/gateguard/platform/resident.py
 src/gateguard/platform/review_skill/SKILL.md
+src/gateguard/platform/review_skill/generation.md
 src/gateguard/platform/runner.py
 src/gateguard/policy/__init__.py
 src/gateguard/policy/engine.py
@@ -388,6 +389,7 @@ tests/policy/test_policy.py
 tests/policy/test_recovery.py
 tests/policy/test_specs.py
 tests/test_advisor.py
+tests/test_power_draft.py
 tests/test_cli.py
 tests/test_contract_fixtures.py
 tests/test_dashboard_pages.py
@@ -405,3 +407,21 @@ tests/test_review_matrix.py
 tests/test_sampling_journal.py
 tests/test_web.py
 tests/test_workflow.py
+src/gateguard/platform/power_catalog.json
+src/gateguard/platform/standards.py
+src/gateguard/platform/energy_data.py
+deploy/platform/task_lab.py
+scripts/data/prepare_energy.py
+tests/test_energy_data.py
+tests/test_dynamic_tasks.py
+deploy/platform/verify_scale.py
+tests/test_dynamic_guard.py
+frontend/src/Standards.vue
+frontend/src/PowerDraft.vue
+frontend/src/Scenarios.vue
+deploy/platform/verify_tasks.py
+scripts/test_p0_ui.cjs
+data/public/energy-replay.md
+
+deploy/platform/verify_multi.py
+tests/test_multi_approval.py

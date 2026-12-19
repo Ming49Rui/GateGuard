@@ -74,6 +74,35 @@ def _replay(profile: Profile, rows: list[dict], split: str) -> ValidationReport:
 
 class Policy:
     @staticmethod
+    def learn_trial(options: list[dict], basis: dict) -> list[dict]:
+        """Learn exact role/stage/file/action from one verified kernel trial.
+
+        The runner admits only successful worker events mapped to the active
+        role, inode and action. Counts are not independent runs. Required
+        permissions missing from the trace still need human confirmation.
+        """
+        counts = basis["counts"]
+        if (basis.get("source")!="trial" or not isinstance(counts,dict)
+                or len(options)!=len(counts) or set(counts)!={r["rule_id"] for r in options}
+                or not all(type(n) is int and 0 <= n <= 1000000 for n in counts.values())):
+            raise ValueError("试跑访问记录与标准范围不匹配")
+        seen = set()
+        results = []
+        for index, rule in enumerate(options,1):
+            key = tuple(rule[k] for k in ("subject","stage","resource_id","relative_path","action"))
+            if key in seen or rule["action"] not in ("read","write"):
+                raise ValueError("重复或不支持的操作")
+            seen.add(key)
+            count = counts[rule["rule_id"]]
+            needed = rule["required"]
+            evidence = f"本次试跑观察到 {count} 个正常访问事件" if count else "本次未观察到正常访问"
+            tip = ("缺少必要权限证据，需核实" if needed and not count else "保留必要权限"
+                   if needed else "仅一次实验有依据，需人工确认" if count else "不建议授予")
+            results.append(dict(id=index,rule_id=rule["rule_id"],risk="low" if needed and count else "medium",
+                                decision="grant" if needed or count else "omit",reason=evidence,suggestion=tip))
+        return results
+
+    @staticmethod
     def learn(dataset_dir: Path, config: LearnConfig | Mapping, output_dir: Path) -> LearnResult:
         config = checked("LearnConfig", config)
         if config["method"] != "exact":

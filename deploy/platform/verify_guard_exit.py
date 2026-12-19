@@ -26,6 +26,10 @@ def exercise(state, cycles=1):
     failed = []
 
     class Local(RunnerClient):
+        # This test exercises the previous direct three-worker harness.
+        # verify_tasks.py covers the new, standard-bound execution path.
+        start_task = None
+
         def _call(self, **request):
             runner.maintain()
             return runner.dispatch(request)
@@ -61,7 +65,10 @@ def exercise(state, cycles=1):
         raise TimeoutError(phase)
 
     def command(client, action, expected=200):
-        response = client.post(url + "/" + action, json=dict(candidate_sha256=sha))
+        body = dict(candidate_sha256=sha,reason="guard recovery test")
+        if action == "submit":
+            body["reload_config"] = True
+        response = client.post(url + "/" + action, json=body)
         check(response.status_code == expected, (action, response.status_code))
 
     def crash(phase, stages=()):

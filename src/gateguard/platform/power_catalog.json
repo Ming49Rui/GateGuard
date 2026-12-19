@@ -1,0 +1,120 @@
+{
+  "tasks": {
+    "collect": [
+      "collector"
+    ],
+    "daily": [
+      "collector",
+      "analyzer",
+      "reporter"
+    ],
+    "diagnose": [
+      "collector",
+      "analyzer",
+      "reporter",
+      "diagnostician"
+    ]
+  },
+  "rules": [
+    {
+      "subject": "collector",
+      "stage": "init",
+      "resource_id": "config",
+      "relative_path": "device.json",
+      "action": "read",
+      "rule_id": "collector-init-config",
+      "required": true,
+      "advice": "启动时加载设备及采样参数"
+    },
+    {
+      "subject": "collector",
+      "stage": "collector",
+      "resource_id": "telemetry",
+      "relative_path": "readings.jsonl",
+      "action": "write",
+      "rule_id": "collector-collector-telemetry",
+      "required": true,
+      "advice": "保存当前采样"
+    },
+    {
+      "subject": "collector",
+      "stage": "collector",
+      "resource_id": "logs",
+      "relative_path": "collector.log",
+      "action": "write",
+      "rule_id": "collector-collector-logs",
+      "required": true,
+      "advice": "记录采集结果及重试"
+    },
+    {
+      "subject": "analyzer",
+      "stage": "analyzer",
+      "resource_id": "telemetry",
+      "relative_path": "readings.jsonl",
+      "action": "read",
+      "rule_id": "analyzer-analyzer-telemetry",
+      "required": true,
+      "advice": "统计采样质量和负荷"
+    },
+    {
+      "subject": "analyzer",
+      "stage": "analyzer",
+      "resource_id": "analysis",
+      "relative_path": "summary.json",
+      "action": "write",
+      "rule_id": "analyzer-analyzer-analysis",
+      "required": true,
+      "advice": "保存统计摘要"
+    },
+    {
+      "subject": "reporter",
+      "stage": "reporter",
+      "resource_id": "analysis",
+      "relative_path": "summary.json",
+      "action": "read",
+      "rule_id": "reporter-reporter-analysis",
+      "required": true,
+      "advice": "读取汇总结果"
+    },
+    {
+      "subject": "reporter",
+      "stage": "reporter",
+      "resource_id": "reports",
+      "relative_path": "summary.txt",
+      "action": "write",
+      "rule_id": "reporter-reporter-reports",
+      "required": true,
+      "advice": "生成运行日报"
+    },
+    {
+      "subject": "collector",
+      "stage": "collector",
+      "resource_id": "config",
+      "relative_path": "device.json",
+      "action": "read",
+      "rule_id": "collector-collector-config",
+      "required": false,
+      "advice": "确需刷新配置时才授予，默认沿用启动配置"
+    },
+    {
+      "subject": "diagnostician",
+      "stage": "diagnostician",
+      "resource_id": "slice",
+      "relative_path": "interval.jsonl",
+      "action": "read",
+      "rule_id": "diagnostician-diagnostician-slice",
+      "required": true,
+      "advice": "仅复核指定设备和时段的独立副本"
+    },
+    {
+      "subject": "diagnostician",
+      "stage": "diagnostician",
+      "resource_id": "diagnosis",
+      "relative_path": "diagnosis.json",
+      "action": "write",
+      "rule_id": "diagnostician-diagnostician-diagnosis",
+      "required": true,
+      "advice": "写入本次复核结果"
+    }
+  ]
+}

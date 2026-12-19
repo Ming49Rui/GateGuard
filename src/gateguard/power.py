@@ -179,7 +179,7 @@ def worker(role, root, port, count, pipeline=False):
         if role == "collector":
             for device_id in order[done:target]:
                 gateway.device_id = device_id
-                gateway.sample_once()
+                gateway.sample_once(cached_config=config if pipeline and os.getenv("GG_CACHE_CONFIG") == "1" else None)
                 if os.getenv("GG_POWER_PACED") == "1":
                     time.sleep(.1)
         elif role == "analyzer":

@@ -11,7 +11,7 @@ import time
 from flask import abort, request
 
 from .accounts import ADMIN, audit
-from .power_policy import FILES, POLICY
+from .power_policy import FILES, POLICY, candidate, STANDARD
 from ..gateway import utc_now
 
 MODELS = ("deepseek-flash", "deepseek-v4-pro")
@@ -19,6 +19,62 @@ SKILL = Path(__file__).with_name("review_skill") / "SKILL.md"
 RISK = ("low", "medium", "high")
 NAMES = {"config": "设备配置", "telemetry": "原始采样", "logs": "采集日志",
          "analysis": "分析摘要", "reports": "报告"}
+
+
+GENERATION = SKILL.with_name("generation.md")
+
+
+def draft_input(run):
+    basis = run["basis"]
+    if run.get("task"):
+        # No account, run ID, file path, free-text policy notes or historical events.
+        rows = [dict(id=i,rule_id=r["rule_id"],role=r["subject"],stage=r["stage"],
+                     resource=r["resource_id"],action=r["action"],required=r["required"],
+                     count=basis["counts"][r["rule_id"]])
+                for i,r in enumerate(run["options"],1)]
+        return dict(standard=STANDARD, task=run["task"], dataset=run["dataset"],
+                    source="trial", requests=rows)
+    rows = []
+    for i, rule in enumerate(candidate(True)["rules"], 1):
+        key = rule["rule_id"]
+        rows.append(dict(id=i, rule_id=key, role=rule["subject"], stage=rule["stage"],
+                         resource=rule["resource_id"], action=rule["action"],
+                         required=i <= len(candidate()["rules"]), count=basis["counts"][key]))
+    return dict(standard=STANDARD, source=basis["source"], requests=rows)
+
+
+def validated(items, data, secret):
+    if not isinstance(items, list):
+        raise ValueError("items")
+    rows = {r["id"]:r for r in data["requests"]}
+    valid, seen = {}, set()
+    for item in items:
+        if not isinstance(item, dict) or type(item.get("id")) is not int:
+            continue
+        i = item["id"]
+        if i in seen:
+            valid.pop(i, None)
+            continue
+        seen.add(i)
+        row = rows.get(i)
+        if not row or set(item) != {"id","rule_id","count","risk","decision","reason","impact"}:
+            continue
+        if (item["rule_id"] != row["rule_id"] or type(item["count"]) is not int
+                or item["count"] != row["count"] or item["risk"] not in RISK
+                or item["decision"] not in ("grant", "omit")
+                or (row["required"] and item["decision"] != "grant")
+                or (not row["required"] and not row["count"] and item["decision"] == "grant")):
+            continue
+        if not all(isinstance(t, str) and 0 < len(t.strip()) <= len(t) <= 100
+                   and t.isprintable() and secret not in t for t in (item["reason"],item["impact"])):
+            continue
+        if item["risk"] == "low" and (not row["count"] or (not row["required"] and item["decision"] == "grant")):
+            item["risk"] = "medium"
+        valid[i] = dict(item, suggestion=("建议授予" if item["decision"] == "grant" else "建议不授予")
+                        + " · " + item["impact"])
+    if not valid:
+        raise ValueError("no verified suggestions")
+    return [valid[i] for i in sorted(valid)]
 
 
 def prepare(run):
@@ -40,6 +96,17 @@ def prepare(run):
 
 
 def local(run):
+    if run.get("task") and not run.get("basis"):
+        return []
+    if run.get("task"):
+        from ..policy.engine import Policy
+        return Policy.learn_trial(run["options"],run["basis"])
+    if run.get("basis"):
+        rows = draft_input(run)["requests"]
+        return [dict(id=r["id"], risk="medium" if not r["count"] or not r["required"] else "low",
+                     reason=("启动" if r["stage"] == "init" else "运行") + " · 成功访问事件 " + str(r["count"]) + " 次",
+                     suggestion=("必要权限" if r["count"] else "必要权限缺少记录，请核实") if r["required"]
+                     else "可选 · 不授予时沿用启动配置") for r in rows[:len(run["rules"])]]
     data = prepare(run)
     results = []
     for row in data["requests"]:
@@ -59,9 +126,10 @@ def local(run):
 
 
 def call(config, data):
+    skill = GENERATION if data.get("standard") == STANDARD else SKILL
     payload = dict(model=config["model"], stream=False, thinking={"type": "disabled"},
-                   response_format={"type": "json_object"}, max_tokens=1800,
-                   messages=[dict(role="system", content=SKILL.read_text(encoding="utf8")),
+                   response_format={"type": "json_object"}, max_tokens=3000 if data.get("task") else 1800,
+                   messages=[dict(role="system", content=skill.read_text(encoding="utf8")),
                              dict(role="user", content=json.dumps(data))])
     conn = http.client.HTTPSConnection("api.deepseek.com", timeout=18)
     try:
@@ -78,6 +146,9 @@ def call(config, data):
         if choice["finish_reason"] != "stop":
             raise ValueError("incomplete")
         items = json.loads(choice["message"]["content"])["items"]
+        if skill == GENERATION:
+            tokens = result.get("usage", {}).get("total_tokens")
+            return validated(items, data, config["key"]), tokens if type(tokens) is int else None
         if not isinstance(items, list) or len(items) != len(data["requests"]):
             raise ValueError("count")
         for idx, item in enumerate(sorted(items, key=lambda x: x["id"]), 1):
@@ -126,13 +197,27 @@ def register(app, db_path, transaction, mode, save):
                 audit(db, user, "advisor.config", cfg["model"] if cfg["key"] else "clear")
             return dict(model=cfg["model"], configured=bool(cfg["key"]), models=list(MODELS))
 
-    def read_run(db, run_id, body):
+    def read_run(db, run_id, body, user):
         row = db.execute("SELECT payload FROM experiments WHERE id=? AND mode=? AND active=1",
                          (run_id, mode)).fetchone()
         if not row:
             abort(409, "实验已结束或不存在")
         run = json.loads(row["payload"])
-        if (run["phase"] != "awaiting_review" or run.get("pending") or not run["rules"]
+        if run["service"] == "power":
+            if user["id"] != run["owner_id"] or user["role"] != "rooter" or "collector" not in user["services"]:
+                abort(403, "仅申请运维员可以生成建议")
+            if run.get("task"):
+                from .standards import current
+                key = run["task"]
+                if current(db)["tasks"][key] != run["standard"]["tasks"][key]:
+                    abort(409,"标准已更新，请重新试跑")
+            if not run.get("basis") or run.get("advice"):
+                abort(409, "缺少运行依据或本申请已有建议")
+        else:
+            admin(user)
+            if user["id"] == run["owner_id"] or "collector" not in user["services"]:
+                abort(403, "请由其他管理员复核")
+        if (run["phase"] != ("awaiting_submit" if run["service"] == "power" else "awaiting_review") or run.get("pending") or not run["rules"]
                 or body != {"candidate_sha256": run["candidate_sha256"]}):
             abort(409, "请刷新后核对候选权限")
         return run
@@ -145,15 +230,15 @@ def register(app, db_path, transaction, mode, save):
         try:
             body = request.get_json()
             with transaction() as (db, user):
-                admin(user)
+                if run_id:
+                    run = read_run(db, run_id, body, user)
+                else:
+                    admin(user)
                 cfg = config()
                 if not cfg["key"]:
                     abort(409, "未配置密钥，可直接人工审核")
                 if run_id:
-                    run = read_run(db, run_id, body)
-                    if user["id"] == run["owner_id"] or "collector" not in user["services"]:
-                        abort(403, "请由其他管理员复核")
-                    data = prepare(run)
+                    data = draft_input(run) if run.get("basis") else prepare(run)
                 else:
                     data = dict(allowed={"collector": {"config": ["read"]}},
                                 requests=[dict(id=1, role="collector", resource="config", action="read", evidence="fixed")])
@@ -167,12 +252,20 @@ def register(app, db_path, transaction, mode, save):
             result = dict(model=cfg["model"], ts=utc_now(), elapsed_ms=int((time.monotonic()-start)*1000),
                           tokens=tokens, items=items)
             with transaction() as (db, actor):
-                admin(actor)
+                if not run_id:
+                    admin(actor)
                 if actor["id"] != user["id"] or cfg != config():
                     abort(409, "登录或配置已变化")
                 if run_id:
-                    run = read_run(db, run_id, body)
-                    if prepare(run) != data:
+                    run = read_run(db, run_id, body, actor)
+                    if run.get("basis"):
+                        result["skill_version"] = "generation-v2" if run.get("task") else "generation-v1"
+                        if run.get("task"):
+                            proposed = [i["rule_id"] for i in items if i["decision"]=="grant"]
+                            result["proposed_ids"] = proposed
+                            result["missing_required"] = [r["rule_id"] for r in run["options"]
+                                                          if r["required"] and r["rule_id"] not in proposed]
+                    if (draft_input(run) if run.get("basis") else prepare(run)) != data:
                         abort(409, "权限已变化")
                     result["sha256"] = run["candidate_sha256"]
                     run["advice"] = result

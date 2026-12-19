@@ -216,8 +216,8 @@ class Gateway:
     # ------------------------------------------------------------------
     # sampling
     # ------------------------------------------------------------------
-    def sample_once(self) -> list[dict[str, Any]]:
-        config = self.load_config()
+    def sample_once(self, *, cached_config=None) -> list[dict[str, Any]]:
+        config = self.load_config() if cached_config is None else cached_config
         telemetry_path, log_path = self._paths(config)
 
         if not telemetry_path.exists():

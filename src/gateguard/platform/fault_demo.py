@@ -50,14 +50,14 @@ def probe(root):
     os.setgroups([])
     os.setgid(user.pw_gid)
     os.setuid(user.pw_uid)
-    config, report = root/"config/device.json", root/"reports/summary.txt"
-    # Same credentials must have access outside the designated group.
-    report.read_bytes()
+    samples, report = root/"telemetry/readings.jsonl", root/"reports/summary.txt"
+    # Verify both fixtures under the same UID outside the protected group.
+    check(samples.read_bytes() and report.read_bytes(), "empty probe baseline")
     print("ready", flush=True)
     if sys.stdin.readline() != "read\n":
         return
     for _ in range(10):
-        check(config.read_bytes(), "empty configuration")
+        check(samples.read_bytes(), "empty telemetry")
         try:
             report.read_bytes()
         except PermissionError:
@@ -145,7 +145,13 @@ def exercise(root, kind, stack, step):
     client.command(key, "approve", "gg-acceptance", sha)
     wait(lambda: phase("awaiting_publish"))
     client.command(key, "publish", "", sha)
-    live = wait(lambda: phase("testing"))
+    # The collector's configuration read is revoked after initialization.
+    # Wait until the first completed batch has both telemetry and a report.
+    def batch_ready():
+        view = phase("testing")
+        return view if view and view["counts"]["samples"] > 0 else None
+
+    live = wait(batch_ready)
     lease = Protection.pending(state)
     check(lease and lease.run_id == key and len(list(lease.folder.iterdir())) == 2, "missing pins")
     pids = children(runner)
@@ -161,7 +167,7 @@ def exercise(root, kind, stack, step):
         text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
     stack.callback(reader.kill)
     check(reader.stdout.readline().strip() == "ready", "baseline failed")
-    cg = group_path(lease.token, "collector")
+    cg = group_path(lease.token, "analyzer")
     (cg/"cgroup.procs").write_text(str(reader.pid))
     # Hold the test coordinator at the failure boundary while measuring file access.
     pause(signal.SIGSTOP)

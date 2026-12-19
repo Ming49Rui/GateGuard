@@ -15,6 +15,7 @@ import sys
 import time
 import uuid
 
+from .power_policy import candidate as power_candidate, resolve
 from ..live import atomic_json, read_live
 
 
@@ -64,6 +65,16 @@ class RunnerClient:
     def start(self, run_id):
         return self._call(op="start", run_id=run_id)
 
+    def start_task(self, run_id, dataset, task, standard):
+        return self._call(op="start_task", run_id=run_id, dataset=dataset, task=task, standard=standard)
+
+    def prepare_task(self, run_id, dataset, task, standard):
+        return self._call(op="prepare_task", run_id=run_id, dataset=dataset, task=task, standard=standard)
+
+    def execute_task(self, run_id, dataset, task, standard, rules, candidate_sha256, reviewer):
+        return self._call(op="execute_task", run_id=run_id, dataset=dataset, task=task, standard=standard,
+                          rules=rules, candidate_sha256=candidate_sha256, reviewer=reviewer)
+
     def start_public(self, run_id):
         return self._call(op="start_public", run_id=run_id)
 
@@ -73,9 +84,9 @@ class RunnerClient:
     def status(self, run_id):
         return self._call(op="status", run_id=run_id)
 
-    def command(self, run_id, action, reviewer="", candidate_sha256=""):
+    def command(self, run_id, action, reviewer="", candidate_sha256="", rules=None):
         return self._call(op="command", run_id=run_id, action=action,
-                          reviewer=reviewer, candidate_sha256=candidate_sha256)
+                          reviewer=reviewer, candidate_sha256=candidate_sha256, **({"rules":rules} if rules is not None else {}))
 
 
 def _snapshot(live, phase):
@@ -85,7 +96,7 @@ def _snapshot(live, phase):
     runtime.setdefault("mode", live.get("metadata", {}).get("mode", "unknown"))
     runtime.setdefault("fresh", False)
     finished = phase in FINAL
-    limit = 96 if workflow.get("demand") else 60
+    limit = 96 if "basis" in workflow or workflow.get("demand") else 60
     if finished:
         runtime.update(state=phase, active=False, fresh=False)
     allowed = workflow.get("allowed_actions", ["stop"])
@@ -128,9 +139,10 @@ class Runner:
         lease.drain()
         directory = self.state / lease.run_id
         path = directory / "result.json"
-        if not path.exists():
+        if not path.exists() or json.loads(path.read_bytes()).get("phase") == "prepared":
             try:
-                live = read_live(directory / "experiment/live.json")
+                folder = "execution" if (directory/"execution").exists() else "experiment"
+                live = read_live(directory / folder / "live.json")
             except (FileNotFoundError, ValueError):
                 live = {}
             result = _snapshot(live, "interrupted")
@@ -203,16 +215,21 @@ class Runner:
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, umask=0o022,
         )
 
-    def _start(self, run_id, power=False):
+    def _start(self, run_id, power=False, spec=None, job=None):
         if self.active or (self.drill_proc and self.drill_proc.poll() is None):
             raise ValueError("已有实验或演示正在运行")
         directory = self.state / run_id
         if power:
             channel = self.warm()
-        try:
-            directory.mkdir(mode=0o710)
-        except FileExistsError:
-            raise ValueError("实验编号已使用") from None
+        if not job or job["kind"] != "execute":
+            try:
+                directory.mkdir(mode=0o710)
+            except FileExistsError:
+                raise ValueError("实验编号已使用") from None
+        elif not directory.is_dir() or directory.is_symlink():
+            raise ValueError("试跑目录不存在")
+        self.output_name = "execution" if job and job["kind"] == "execute" else "experiment"
+        self.job = job
         # The worker drops privileges before accessing the mounted sandbox.
         # Its group needs directory traversal, never write access to the parent.
         if sys.platform == "linux":
@@ -226,8 +243,8 @@ class Runner:
             try:
                 self.child = subprocess.Popen(
                     [sys.executable, str(script), "--public" if power == "public" else "--platform",
-                     str(directory / "experiment"), str(channel.pid), *map(str, fds)],
-                    env=dict(os.environ, GG_POWER_TOKEN=self.lease.token),
+                     str(directory / self.output_name), str(channel.pid), *map(str, fds)],
+                    env=dict(os.environ, GG_POWER_TOKEN=self.lease.token, GG_TASK=json.dumps(spec, ensure_ascii=False), GG_JOB=json.dumps(job, ensure_ascii=False)),
                     pass_fds=fds, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, umask=0o022)
             except OSError:
                 self.lease.finish()
@@ -235,12 +252,13 @@ class Runner:
                 raise
         else:
             self.child = self._launch(directory / "experiment")
+        self.task_spec = spec
         self.uses_guard = bool(power)
         self.active = run_id
         return _snapshot({}, "starting")
 
     def _live(self):
-        path = self.state / self.active / "experiment" / "live.json"
+        path = self.state / self.active / getattr(self, "output_name", "experiment") / "live.json"
         return read_live(path) if path.is_file() else {}
 
     def reap(self):
@@ -256,9 +274,14 @@ class Runner:
         try:
             live = self._live()
             phase = live.get("runtime", {}).get("state")
-            if self.guard_fault is not None or code or phase not in {"completed", "stopped"}:
+            if self.guard_fault is not None or code or phase not in {"completed", "stopped", "prepared"}:
                 phase = "failed"
             result = _snapshot(live, phase)
+            if phase == "prepared":
+                if not getattr(self, "job", None) or self.job["kind"] != "prepare":
+                    raise ValueError("unexpected prepared result")
+                atomic_json(directory / "prepared.json", dict(spec=self.task_spec, result=result))
+                result.update(finished=True, allowed_actions=[])
             if phase == "failed":
                 failure = directory / "experiment/run/failure.json"
                 result["error"] = f"实验进程退出（{code}），请检查运行服务日志"
@@ -305,12 +328,20 @@ class Runner:
             status["allowed_actions"] = ["stop"]
         return status
 
-    def _command(self, status, action, reviewer, candidate_sha256):
+    def _command(self, status, action, reviewer, candidate_sha256, rules=None):
         if not isinstance(action, str) or action not in status["allowed_actions"]:
             raise ValueError("当前阶段不允许此操作")
         cmd = {"request_id": uuid.uuid4().hex, "action": action}
         if action in {"approve", "publish"}:
-            if (not isinstance(candidate_sha256, str) or not re.fullmatch("[a-f0-9]{64}", candidate_sha256)
+            if action == "approve" and getattr(self, "task_spec", None):
+                from .power_policy import selected_candidate
+                selected = selected_candidate(**self.task_spec, rules=rules)
+                if selected["sha256"] != candidate_sha256:
+                    raise ValueError("审核摘要不一致")
+                cmd["rules"] = selected["rules"]
+            elif (action == "approve" and self.uses_guard and status.get("candidate") == power_candidate()):
+                resolve(candidate_sha256)
+            elif (not isinstance(candidate_sha256, str) or not re.fullmatch("[a-f0-9]{64}", candidate_sha256)
                     or candidate_sha256 != (status["candidate"] or {}).get("sha256")):
                 raise ValueError("候选规则摘要不匹配")
             cmd["candidate_sha256"] = candidate_sha256
@@ -352,6 +383,42 @@ class Runner:
         if not isinstance(run_id, str) or not re.fullmatch("[0-9a-f]{32}", run_id):
             raise ValueError("实验编号无效")
         expected = {"op", "run_id"}
+        if op in ("prepare_task", "execute_task"):
+            fields = {"dataset","task","standard"}
+            if op == "execute_task":
+                fields |= {"rules", "candidate_sha256", "reviewer"}
+            if set(request) != expected | fields:
+                raise ValueError("任务请求参数不匹配")
+            from .power_policy import selected_candidate, task_candidate
+            from .energy_data import samples
+            self.reap()
+            spec = {k:request[k] for k in ("dataset","task","standard")}
+            if op == "execute_task":
+                path = self.state / run_id
+                saved = json.loads((path/"prepared.json").read_bytes())
+                result = json.loads((path/"result.json").read_bytes())
+                if saved["spec"] != spec or result["phase"] != "prepared" or (path/"execution").exists():
+                    raise ValueError("任务与试跑不匹配或已经发布")
+                selected = selected_candidate(**spec,rules=request["rules"])
+                reviewer = request["reviewer"]
+                if (selected["sha256"] != request["candidate_sha256"] or not isinstance(reviewer,str)
+                        or not reviewer.strip() or len(reviewer)>100 or not reviewer.isprintable()):
+                    raise ValueError("发布摘要或审核人不匹配")
+                return self._start(run_id,power=True,spec=spec,job=dict(kind="execute",
+                    basis=saved["result"]["basis"], candidate=selected, reviewer=reviewer))
+            task_candidate(**spec)
+            samples(spec["dataset"])
+            return self._start(run_id,power=True,spec=spec,job=dict(kind="prepare"))
+        if op == "start_task" and set(request) == expected | {"dataset","task","standard"}:
+            from .power_policy import task_candidate
+            from .energy_data import samples
+            spec = {k:request[k] for k in ("dataset","task","standard")}
+            task_candidate(**spec)
+            samples(spec["dataset"])
+            self.reap()
+            return self._start(run_id, power=True, spec=spec)
+        if op == "command" and request.get("action")=="approve" and "rules" in request:
+            expected.add("rules")
         if op == "command":
             expected.update({"action", "reviewer", "candidate_sha256"})
         if set(request) != expected or op not in ("start", "start_power", "start_public", "status", "command"):
@@ -366,7 +433,7 @@ class Runner:
         status = self._status(run_id)
         if op == "status":
             return status
-        return self._command(status, request["action"], request["reviewer"], request["candidate_sha256"])
+        return self._command(status, request["action"], request["reviewer"], request["candidate_sha256"], request.get("rules"))
 
 
 def _handle(conn, web_uid, runner):
@@ -375,7 +442,7 @@ def _handle(conn, web_uid, runner):
     if uid != web_uid:
         return
     try:
-        response = runner.dispatch(_receive(conn, 4096))
+        response = runner.dispatch(_receive(conn, 65536))
     except (ValueError, RecursionError) as exc:
         response = {"rejected": str(exc)}
     except (OSError, RuntimeError) as exc:

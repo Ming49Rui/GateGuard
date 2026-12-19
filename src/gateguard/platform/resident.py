@@ -11,9 +11,11 @@ import subprocess
 import time
 
 
+ROLE = re.compile(r"[a-z][a-z0-9_]{0,24}")
+
+
 def group_path(token, role):
-    from .power_policy import POLICY
-    if not re.fullmatch("[0-9a-f]{32}", token) or role not in POLICY:
+    if not re.fullmatch("[0-9a-f]{32}", token) or not ROLE.fullmatch(role):
         raise ValueError("invalid power group")
     return Path("/sys/fs/cgroup") / f"gg-shared-{token}-{role}"
 
@@ -58,10 +60,11 @@ class Protection:
         return lease
 
     def drain(self):
-        from .power_policy import POLICY
-        # Workers move outside the systemd unit. Kill by exact private cgroup, never by old PID.
-        for role in POLICY:
-            cg = group_path(self.token, role)
+        # Recovery must find new roles even if the process died before GROUP.
+        prefix = f"gg-shared-{self.token}-"
+        for cg in Path("/sys/fs/cgroup").glob(prefix + "*"):
+            if not ROLE.fullmatch(cg.name[len(prefix):]) or cg.is_symlink():
+                continue
             try:
                 if (cg / "cgroup.procs").read_text().strip():
                     with (cg / "cgroup.kill").open("w") as sink:
@@ -119,7 +122,16 @@ class Channel:
             raise RuntimeError("shared guard: " + reply[:120])
         return reply
 
-    def update(self, folder):
+    def update(self, folder, roles=None):
+        folder = Path(folder)
+        entries = list(folder.iterdir())
+        names = {p.name for p in entries}
+        if (not 1 <= len(entries) <= 8 or any(not ROLE.fullmatch(p.name)
+                or p.is_symlink() or not p.is_file() for p in entries)
+                or (roles is not None and set(roles) != names)):
+            raise ValueError("invalid shared service registry")
+        if not folder.is_absolute() or folder.is_symlink() or not str(folder).isprintable():
+            raise ValueError("invalid policy folder")
         reply = self.request("GROUP "+str(folder), "GROUP_OK ")
         epoch = int(reply.split()[1].split("=")[1])
         if self.epoch is not None and epoch != self.epoch+1:

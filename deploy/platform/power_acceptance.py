@@ -1,6 +1,7 @@
 """Linux-only isolated three-role acceptance test. Run from a trusted root-owned tree."""
 from contextlib import contextmanager, ExitStack
 import json
+import importlib.util
 import os
 from pathlib import Path
 import pwd
@@ -14,7 +15,7 @@ from gateguard.linuxlab import cgroup_id
 from gateguard.power import PUBLIC_FILE, replay
 
 DAEMON = "/opt/gateguard-platform/src/gateguard/bpf/guard_daemon"
-from gateguard.platform.power_policy import FILES, POLICY, candidate
+from gateguard.platform.power_policy import FILES, POLICY, STANDARD, candidate, observations, resolve, valid_counts
 from gateguard.live import atomic_json
 from gateguard.gateway import utc_now
 from gateguard.platform.resident import attached
@@ -136,6 +137,10 @@ def verify_events(role, guard, proc, files, stats, events):
                        if action == event["action"] and files[k].stat().st_ino == event["ino"]]
             if len(matches) != 1:
                 raise RuntimeError(f"unexpected permission for {role}")
+            stage = "init" if matches[0] == "config" and not stats.get("ready") else role
+            key = f"{role}-{stage}-{matches[0]}"
+            access = stats.setdefault("access", {})
+            access[key] = access.get(key, 0) + 1
             stats["allowed"][matches[0]] = event["ts_ns"]
             stats.setdefault("first_ns", event["ts_ns"])
             stats["last_ns"] = event["ts_ns"]
@@ -180,11 +185,11 @@ def bind_shared(stack, channel, root, files):
     return targets, guards
 
 
-def seal_collection(channel, root, files, guards):
+def seal_collection(channel, root, files, guards, *, retain_config=True):
     # Collector acknowledged its last write and is waiting on the control pipe.
     # Revoke both output permissions before the final downstream batch.
     policy = dict(POLICY)
-    policy["collector"] = ({"config": 0}, POLICY["collector"][1])
+    policy["collector"] = ({"config": 0} if retain_config else {}, POLICY["collector"][1])
     folder = root.parent/"policies"
     write_group(folder, root, files, guards, policy)
     channel.update(folder)
@@ -198,7 +203,7 @@ def drain_shared(channel, guards, workers, files, stats):
         verify_events(k, g, workers[k], files, stats[k], groups[g[1]])
 
 
-def pipeline(root, commands, count, progress, channel):
+def pipeline(root, commands, count, progress, channel, reload_config=True):
     files = {k: root/k/v for k, v in FILES.items()}
     for path in files.values():
         os.chown(path, pwd.getpwnam("nobody").pw_uid, -1)
@@ -223,6 +228,12 @@ def pipeline(root, commands, count, progress, channel):
             drain_shared(channel, guards, workers, files, evidence)
 
         collect_audit()
+        evidence["collector"]["ready"] = True
+        if not reload_config:
+            policy = dict(POLICY)
+            policy["collector"] = ({"telemetry": 1, "logs": 1}, POLICY["collector"][1])
+            write_group(root.parent/"policies", root, files, guards, policy)
+            channel.update(root.parent/"policies")
         if progress:
             progress(root)
         target = min(8, count)
@@ -234,7 +245,7 @@ def pipeline(root, commands, count, progress, channel):
             if following > target:
                 send("collector", following)
             else:
-                seal_collection(channel, root, files, guards)
+                seal_collection(channel, root, files, guards, retain_config=False)
             for role in ("analyzer", "reporter"):
                 send(role, target)
                 receive(workers[role], target)
@@ -264,12 +275,46 @@ def pipeline(root, commands, count, progress, channel):
         return {k: proc.pid for k, proc in workers.items()}
 
 
+def load_task_lab():
+    """Load only the adjacent deployed module, including under python -P."""
+    path = Path(__file__).resolve().with_name("task_lab.py")
+    if path.is_symlink():
+        raise ValueError("unexpected task_lab symlink")
+    spec = importlib.util.spec_from_file_location("gg_deployed_task_lab", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def platform_run(out, channel, public=False):
     out.mkdir()
     source = Path(__file__).resolve().parents[2] / "data/inputs/pwr-n2-holdout-001/readings.jsonl"
     if public:
         source = Path(__file__).resolve().parents[2] / "data/public" / PUBLIC_FILE
-    workflow = dict(candidate=candidate(), receipts=[], stages=[], session_id=out.parent.name)
+    spec = json.loads(os.getenv("GG_TASK","null"))
+    job = json.loads(os.getenv("GG_JOB","null"))
+    if spec:
+        from gateguard.platform.energy_data import samples
+        from gateguard.platform.power_policy import task_candidate, selected_candidate
+        lab = load_task_lab()
+        task_execute, summary = lab.execute, lab.summary
+        data = samples(spec["dataset"])
+        draft = task_candidate(**spec)
+        if job and job["kind"] == "execute":
+            chosen = selected_candidate(**spec,rules=job["candidate"]["rules"])
+            if chosen != job["candidate"]:
+                raise ValueError("published candidate mismatch")
+            draft = chosen
+            basis = job["basis"]
+        else:
+            trial = task_execute(data,draft["rules"],channel)
+            basis = dict(source="trial",counts=trial["counts"])
+    else:
+        execute(source, channel)
+        basis = dict(source="trial", counts=observations(evidence))
+        evidence.clear()
+        draft = candidate()
+    workflow = dict(basis=basis, candidate=draft, receipts=[], stages=[], session_id=out.parent.name)
     telemetry = []
     names = dict(collector="采集", analyzer="分析", reporter="报告")
     actions = ["approve", "reject", "stop"]
@@ -280,11 +325,23 @@ def platform_run(out, channel, public=False):
         runtime = dict(state=state, updated_at=utc_now(), message=message, active=active,
                        mode="enforcing" if active else "idle", sample_count=len(telemetry),
                        event_count=sum(e["events"] for e in evidence.values()), blocked_count=len(evidence))
+        if spec:
+            runtime.update(event_count=sum(v["events"] for v in workflow["stages"]),
+                           blocked_count=sum(v["denied"] for v in workflow["stages"]))
         atomic_json(out/"live.json", dict(view_kind="live", workflow=workflow,
                                           runtime=runtime, telemetry=telemetry))
 
-    while True:
-        emit("固定实验权限，等待人工审核" if phase == "awaiting_review" else "审核通过，等待人工发布")
+    if job and job["kind"] == "prepare":
+        actions = []
+        phase = "prepared"
+        emit("本次独立试跑完成，已释放执行资源", "prepared")
+        return
+    if job and job["kind"] == "execute":
+        workflow["review"] = dict(reviewer=job["reviewer"], kind="human",
+                                  candidate_sha256=draft["sha256"])
+        receipt = dict(request_id="publish",status="completed",message="已批准的任务执行完成")
+    while not (job and job["kind"] == "execute"):
+        emit("行为依据已就绪，等待人工确认" if phase == "awaiting_review" else "审核通过，等待人工发布")
         if channel.poll() is not None:
             raise RuntimeError("shared guard disconnected during review")
         if not select.select([sys.stdin], [], [], .5)[0]:
@@ -302,7 +359,13 @@ def platform_run(out, channel, public=False):
         if action in ("stop", "reject"):
             emit("实验已停止", "stopped")
             return
-        if cmd["candidate_sha256"] != candidate()["sha256"]:
+        if action == "approve":
+            if spec:
+                workflow["candidate"] = selected_candidate(**spec,rules=cmd["rules"])
+            else:
+                reload_config = resolve(cmd["candidate_sha256"])
+                workflow["candidate"] = candidate(reload_config)
+        if cmd["candidate_sha256"] != workflow["candidate"]["sha256"]:
             raise ValueError("candidate changed")
         if action == "approve":
             workflow["review"] = dict(reviewer=cmd["reviewer"], kind=cmd.get("review_kind", "human"),
@@ -313,6 +376,21 @@ def platform_run(out, channel, public=False):
             break
 
     phase, actions = "testing", []
+    if spec:
+        def on_task(stats, rows, initial, diagnostic):
+            if receipt not in workflow["receipts"]:
+                workflow["receipts"].append(receipt)
+            workflow.update(initial_epoch=initial,guard_epoch=channel.epoch,diagnostic=diagnostic,
+                            stages=[dict(v,name=names.get(k,"诊断")) for k,v in stats.items()])
+            telemetry[:] = rows
+            if spec["dataset"]=="uci235" and spec["task"]!="collect":
+                workflow["demand"] = summary(rows)["demand"]
+            emit("按已批准的任务策略执行，并核验内核访问记录",active=True)
+        result = task_execute(data, workflow["candidate"]["rules"],channel,on_task)
+        atomic_json(out/"evidence.json", result)
+        workflow["business_access"] = result["counts"]
+        emit(f"已验证 {len(data)} 条回放记录，任务权限已回收","completed")
+        return
     os.environ["GG_POWER_PACED"] = "1"
 
     def progress(root):
@@ -331,17 +409,19 @@ def platform_run(out, channel, public=False):
                                    probe=FILES[POLICY[k][1]]) for k, v in evidence.items()]
         emit("采集、分析与报告并发运行，每 8 条核对一次内核记录", active=True)
 
-    result = execute(source, channel, progress)
+    result = execute(source, channel, progress, reload_config)
+    workflow["business_access"] = observations(evidence)
     atomic_json(out/"evidence.json", result)
     emit("三服务验证完成，96 条样本一致，3 次越权读取均被拦截", "completed")
 
 
-def execute(source, channel, progress=None):
+def execute(source, channel, progress=None, reload_config=True):
     with tempfile.TemporaryDirectory(dir=os.getenv("GG_LAB_TMP", "/tmp"), prefix="gg-power-") as work:
         os.chmod(work, 0o711)
         root = Path(work) / "run"
         evidence.clear()
-        result = replay(source, root, 12, run_pipeline=lambda *args: pipeline(*args, progress, channel))
+        os.environ["GG_CACHE_CONFIG"] = "0" if reload_config else "1"
+        result = replay(source, root, 12, run_pipeline=lambda *args: pipeline(*args, progress, channel, reload_config))
         def rows(path):
             return [json.loads(line) for line in path.read_text().splitlines()]
         keys = ("device_id", "quality", "voltage_v", "current_a", "active_power_kw")
@@ -361,7 +441,14 @@ if __name__ == "__main__":
         child()
     evidence = {}
     os.umask(0o022)
-    if sys.argv[1] in ("--platform", "--public"):
+    if sys.argv[1]=="--smoke":
+        from gateguard.platform.energy_data import samples
+        from gateguard.platform.power_policy import task_candidate
+        task_execute = load_task_lab().execute
+        dataset,task = sys.argv[2:]
+        with attached([]) as channel:
+            print(json.dumps(task_execute(samples(dataset),task_candidate(dataset,task)["rules"],channel)))
+    elif sys.argv[1] in ("--platform", "--public"):
         with attached(sys.argv[3:]) as channel:
             channel.token = os.environ.get("GG_POWER_TOKEN")
             platform_run(Path(sys.argv[2]), channel, sys.argv[1] == "--public")

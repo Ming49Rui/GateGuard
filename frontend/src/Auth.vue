@@ -34,7 +34,7 @@ function submit() {
     <img class="school" :src="school" alt="上海电力大学">
     <section class="intro">
       <small>POWER GRID SECURITY</small>
-      <h1>电力边缘安全管理平台</h1>
+      <h1>电力智卫</h1><p style="font-size:clamp(16px,1.3vw,22px);color:#c9eaff">基于大模型与 eBPF 的电力监测应用动态授权系统</p>
     </section>
     <form @submit.prevent="submit">
       <div class="brand"><img src="/mark.svg" alt="">GateGuard</div>

@@ -268,3 +268,46 @@ def test_socket_framing_and_dispatch(service, monkeypatch):
         runner._send(client, command("stop"))
         runner._handle(WebPeer(), 1001, service)
         assert runner._receive(client, 4096)["request_id"] == service.child.last()["request_id"]
+
+
+def test_prepared_job_releases_runner_and_preserves_evidence(service, tmp_path):
+    spec = dict(dataset="uci235",task="collect",standard={"version":"test"})
+    service.task_spec = spec
+    service.job = dict(kind="prepare")
+    emit(tmp_path,"prepared",[],state="prepared")
+    live_path = tmp_path/RUN/"experiment/live.json"
+    live = json.loads(live_path.read_bytes())
+    live["workflow"]["basis"] = dict(source="trial",counts={"x":3})
+    atomic_json(live_path,live)
+    service.child.code = 0
+    service.reap()
+    assert service.active is None
+    prepared = json.loads((tmp_path/RUN/"prepared.json").read_bytes())
+    assert prepared["spec"] == spec
+    assert prepared["result"]["basis"]["counts"]["x"] == 3
+    result = status(service)
+    assert result["phase"] == "prepared" and result["finished"]
+
+
+def test_execute_requires_own_trial_and_matching_approval(tmp_path,monkeypatch):
+    from gateguard.platform.power_policy import initial_standard,task_candidate,selected_candidate
+    worker = runner.Runner(tmp_path,1001,1001)
+    spec = dict(dataset="uci235",task="collect",standard=initial_standard())
+    folder = tmp_path/RUN
+    folder.mkdir()
+    (folder/"prepared.json").write_text(json.dumps(dict(spec=spec,result=dict(basis={"source":"trial"}))))
+    (folder/"result.json").write_text(json.dumps(dict(phase="prepared")))
+    rules = [r for r in task_candidate(**spec)["rules"] if r["required"]]
+    sha = selected_candidate(**spec,rules=rules)["sha256"]
+    req = dict(op="execute_task",run_id=RUN,**spec,rules=rules,candidate_sha256=sha,reviewer="chief")
+    calls=[]
+    monkeypatch.setattr(worker,"_start",lambda *a,**kw:calls.append(kw) or {"phase":"starting"})
+    assert worker.dispatch(req)["phase"] == "starting"
+    assert calls[0]["job"]["basis"] == {"source":"trial"}
+    assert calls[0]["job"]["candidate"]["sha256"] == sha
+    for bad in (dict(req,candidate_sha256="0"*64),dict(req,dataset="ett"),dict(req,reviewer="")):
+        with pytest.raises(ValueError):
+            worker.dispatch(bad)
+    (folder/"execution").mkdir()
+    with pytest.raises(ValueError):
+        worker.dispatch(req)

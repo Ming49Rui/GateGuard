@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElDialog } from './elements'
-import { LayoutDashboard, PanelLeft, ClipboardCheck, FlaskConical, History, Users, ScrollText, LogOut, RefreshCw, KeyRound, X, Radio } from 'lucide-vue-next'
+import { BookOpenCheck, LayoutDashboard, PanelLeft, ClipboardCheck, FlaskConical, History, Users, ScrollText, LogOut, RefreshCw, KeyRound, X, Radio } from 'lucide-vue-next'
 import Auth from './Auth.vue'
 import school from './images/shiep.png?inline'
 import { modeName, roleName, useSession } from './store'
@@ -15,6 +15,7 @@ const menu = computed(()=>[
   {path:'/', name:'安全总览', icon:LayoutDashboard},
   {path:'/experiment', name:'实验控制台', icon:FlaskConical},
   ...(store.admin ? [{path:'/review', name:'策略审批', icon:ClipboardCheck}] : []),
+  {path:'/standards', name:'权限标准', icon:BookOpenCheck},
   {path:'/history', name:'实验记录', icon:History},
   ...(store.admin && store.user?.username==='superrooter' && store.mode==='linux'
     ? [{path:'/drill', name:'故障演示', icon:Radio}] : []),
