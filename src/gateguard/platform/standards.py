@@ -36,7 +36,7 @@ def dry_test(standard):
             for valid in [full,minimal]:
                 selected_candidate(dataset,task,valid,standard)
                 tested += 1
-            for bad in [minimal[1:], minimal + [dict(minimal[0],relative_path="unexpected")]]:
+            for bad in [[dict(minimal[0],action="execute")], minimal + [dict(minimal[0],relative_path="unexpected")]]:
                 try:
                     selected_candidate(dataset,task,bad,standard)
                 except ValueError:

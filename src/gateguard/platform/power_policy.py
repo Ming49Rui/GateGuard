@@ -138,12 +138,32 @@ def task_candidate(dataset, task, standard=None):
 
 
 def selected_candidate(dataset, task, rules, standard=None):
-    if standard is None:
-        standard = initial_standard()
-    choices = task_candidate(dataset, task, standard)["rules"]
+    """Keep registered identity checks, with human-selected read/write actions."""
+    standard = initial_standard() if standard is None else standard
+    choices = {r["rule_id"]:r for r in task_candidate(dataset,task,standard)["rules"]}
     if not isinstance(rules,list):
         raise ValueError("缺少权限清单")
-    selected = [r for r in choices if r["required"] or r in rules]
-    if len(selected)!=len(rules) or any(r not in rules for r in selected):
-        raise ValueError("缺少必要权限或提交了未登记权限")
-    return _task_bundle(dataset, task, standard, selected)
+    actual = {}
+    for r in rules:
+        if not isinstance(r,dict) or not isinstance(r.get("rule_id"),str):
+            raise ValueError("权限规则格式错误")
+        base = choices.get(r["rule_id"])
+        if (not base or r["rule_id"] in actual or r.get("action") not in ("read","write")
+                or {**r,"action":base["action"]} != base):
+            raise ValueError("未知、重复或伪造的登记资源")
+        actual[r["rule_id"]] = r
+    return _task_bundle(dataset,task,standard,[actual[i] for i in choices if i in actual])
+
+
+def choice_warnings(options,rules):
+    actual = {r["rule_id"]:r for r in rules}
+    result = []
+    for base in options:
+        r = actual.get(base["rule_id"])
+        if r and r["action"] != base["action"]:
+            result.append(dict(rule_id=base["rule_id"],kind="action_changed",
+                message="人工授权偏离标准，所选动作没有本次试跑证据；原业务需要的动作可能缺失。"))
+        elif base["required"] and not r:
+            result.append(dict(rule_id=base["rule_id"],kind="missing_required",
+                message="未授予标准建议的必要权限，任务可能失败。"))
+    return result

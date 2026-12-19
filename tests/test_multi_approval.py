@@ -56,7 +56,7 @@ def test_multi_drafts_and_serial_execution(tmp_path):
             assert omitted.status_code==200
             r=omitted.json["run"]
             assert r["missing_required"] and r["rules"]==[]
-            assert admin.post(url+"/approve",json=dict(missing,candidate_sha256=r["candidate_sha256"])).status_code==400
+            assert r["warnings"]
             payload["candidate_sha256"]=r["candidate_sha256"]
         else:
             assert client.post(url+"/submit",json=payload).status_code==200

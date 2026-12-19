@@ -81,17 +81,19 @@ def _task_draft(run, data, basis):
     _event(run,"试跑完成","请根据本次采集记录决定实际申请的权限。")
 
 
-def apply_choice(run, selected, reason, action):
+def apply_choice(run, selected, reason, action, operations=None):
     if not isinstance(selected,list) or not all(isinstance(i,str) for i in selected):
         abort(400,"请逐项确认权限")
-    rules = [r for r in run["options"] if r["rule_id"] in selected]
+    operations = {} if operations is None else operations
+    if (not isinstance(operations,dict) or not set(operations)<=set(selected)
+            or any(v not in ("read","write") for v in operations.values())):
+        abort(400,"无效的人工授权动作")
+    rules = [dict(r,action=operations.get(r["rule_id"],r["action"]))
+             for r in run["options"] if r["rule_id"] in selected]
     if len(rules)!=len(selected):
         abort(400,"未知或重复的权限")
     try:
-        if action=="submit":
-            bundle = power_policy._task_bundle(run["dataset"],run["task"],run["standard"],rules)
-        else:
-            bundle = power_policy.selected_candidate(run["dataset"],run["task"],rules,run["standard"])
+        bundle = power_policy.selected_candidate(run["dataset"],run["task"],rules,run["standard"])
     except ValueError as e:
         abort(400,str(e))
     if not reason.strip() and (any(not r["required"] or not run["basis"]["counts"][r["rule_id"]] for r in rules)
@@ -99,6 +101,7 @@ def apply_choice(run, selected, reason, action):
             or (action=="approve" and rules!=run["rules"]) or (action=="submit" and not run.get("advice"))):
         abort(400,"请补充本次人工核实或调整依据")
     run.update(rules=rules,candidate_sha256=bundle["sha256"],
+               warnings=power_policy.choice_warnings(run["options"],rules),
                missing_required=[r["rule_id"] for r in run["options"] if r["required"] and r not in rules])
     if action=="submit":
         run.update(submission_note=reason.strip(),submitted_rules=rules)
@@ -438,7 +441,7 @@ def register_experiments(app, db_path, runner=None):
     @app.post("/api/runs/<run_id>/<action>")
     def operate(run_id, action):
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or set(body) - {"candidate_sha256", "reason", "reload_config","selected"}:
+        if not isinstance(body, dict) or set(body) - {"candidate_sha256", "reason", "reload_config","selected","operations"}:
             abort(400, "操作参数无效")
         reason = body.get("reason") or ""
         if not isinstance(reason, str) or len(reason) > 500 or (action == "reject" and not reason.strip()):
@@ -458,10 +461,10 @@ def register_experiments(app, db_path, runner=None):
                     raw = (db_path.parent / "offline" / run_id / "profile.json").read_bytes()
                     if digest(raw) != sha or run["rules"] != _rules(json.loads(raw)):
                         abort(409, "候选文件已变化，请重新创建实验")
-            if "selected" in body and (not run.get("task") or action not in ("submit","approve")):
+            if ("selected" in body or "operations" in body) and (not run.get("task") or action not in ("submit","approve")):
                 abort(400,"当前不可调整权限")
             if run.get("task") and action in ("submit","approve"):
-                apply_choice(run,body.get("selected"),reason,action)
+                apply_choice(run,body.get("selected"),reason,action,body.get("operations"))
             if "reload_config" in body and (run.get("task") or action != "submit" or not run.get("basis")):
                 abort(400, "当前不能修改权限")
             if action == "submit":

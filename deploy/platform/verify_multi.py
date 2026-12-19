@@ -52,7 +52,7 @@ def verify(state,runner):
         body["candidate_sha256"]=r["candidate_sha256"]
         post(c,url+"/approve",body,403)
         if missing:
-            post(admin,url+"/approve",body,400)
+            assert r["warnings"]
             body["selected"]=ids
         signed=post(admin,url+"/approve",body)["run"]
         assert signed["phase"]=="awaiting_publish"

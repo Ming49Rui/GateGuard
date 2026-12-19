@@ -100,7 +100,17 @@ def local(run):
         return []
     if run.get("task"):
         from ..policy.engine import Policy
-        return Policy.learn_trial(run["options"],run["basis"])
+        findings = Policy.learn_trial(run["options"],run["basis"])
+        actual = {r["rule_id"]:r for r in run["rules"]}
+        for base,finding in zip(run["options"],findings):
+            r = actual.get(base["rule_id"])
+            if r and r["action"] != base["action"]:
+                finding.update(risk="high",reason="人工选择了基线以外的动作，无该动作的试跑证据",
+                               suggestion="人工终审核实业务影响并记录调整依据")
+            elif base["required"] and not r:
+                finding.update(risk="high",reason="未授权必要动作，业务可能无法运行",
+                               suggestion="人工核实并接受业务失败的可能性")
+        return findings
     if run.get("basis"):
         rows = draft_input(run)["requests"]
         return [dict(id=r["id"], risk="medium" if not r["count"] or not r["required"] else "low",

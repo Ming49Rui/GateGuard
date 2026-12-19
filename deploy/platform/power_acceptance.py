@@ -386,7 +386,13 @@ def platform_run(out, channel, public=False):
             if spec["dataset"]=="uci235" and spec["task"]!="collect":
                 workflow["demand"] = summary(rows)["demand"]
             emit("按已批准的任务策略执行，并核验内核访问记录",active=True)
-        result = task_execute(data, workflow["candidate"]["rules"],channel,on_task)
+        from gateguard.platform.power_policy import TASKS
+        try:
+            result = task_execute(data,workflow["candidate"]["rules"],channel,on_task,roles=TASKS[spec["task"]])
+        except (RuntimeError,PermissionError,TimeoutError,KeyError) as error:
+            atomic_json(out/"business-failure.json",dict(error=str(error)[:300],rules=workflow["candidate"]["rules"]))
+            emit("业务执行失败，已按人工批准权限执行，请核对必要动作："+str(error)[:150],"failed")
+            return
         atomic_json(out/"evidence.json", result)
         workflow["business_access"] = result["counts"]
         emit(f"已验证 {len(data)} 条回放记录，任务权限已回收","completed")

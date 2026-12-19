@@ -109,7 +109,7 @@ def load_acceptance():
     return module
 
 
-def execute(data, rules, channel, progress=None):
+def execute(data, rules, channel, progress=None, roles=None):
     import pwd
     acceptance = load_acceptance()
     shared_target, policy_lines = acceptance.shared_target, acceptance.policy_lines
@@ -132,7 +132,7 @@ def execute(data, rules, channel, progress=None):
         metered = data[0]["source_type"] in ("synthetic","public_replay")
         port = stack.enter_context(simulator(data,12)) if metered else None
         files["config"].write_text(json.dumps(dict(port=port,refresh=refresh)))
-        roles = list(dict.fromkeys(r["subject"] for r in rules))
+        roles = list(roles) if roles is not None else list(dict.fromkeys(r["subject"] for r in rules))
         groups = {k:stack.enter_context(shared_target(channel,k))[0] for k in roles}
         ids = {k:cgroup_id(v) for k,v in groups.items()}
         workers, stats = {}, {}
@@ -155,7 +155,14 @@ def execute(data, rules, channel, progress=None):
             channel.update(folder, roles)
 
         install({"init"})
-        stack.callback(lambda: channel.clear() if channel.poll() is None else None)
+        def clear_after_workers():
+            if channel.poll() is None:
+                # Failed workers may leave denied events. Consume them before CLEAR.
+                trailing = channel.audit()
+                if trailing:
+                    (root.parent/"failure-audit.json").write_text(json.dumps(trailing))
+                channel.clear()
+        stack.callback(clear_after_workers)
         initial = channel.epoch
         for role in roles:
             args = [sys.executable,str(Path(__file__).with_name("power_acceptance.py")),"--child",
@@ -174,6 +181,8 @@ def execute(data, rules, channel, progress=None):
                 raise TimeoutError(role)
             reply = proc.stdout.readline().strip()
             if expected and reply != expected:
+                if role=="collector" and expected=="ready":
+                    raise RuntimeError("collector 初始化失败，请核对 config/device.json 的读取授权")
                 raise RuntimeError(f"worker {role} failed: {reply}")
             return reply
 

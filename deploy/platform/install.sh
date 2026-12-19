@@ -123,7 +123,7 @@ files += [pkg / "power.py", pkg / "platform/power_policy.py",
           Path("deploy/platform/power_acceptance.py"), Path("data/inputs/pwr-n2-holdout-001/readings.jsonl")]
 files += [pkg / "platform/standards.py", pkg / "platform/power_catalog.json",
           pkg / "platform/energy_data.py", Path("deploy/platform/task_lab.py"), Path("deploy/platform/verify_scale.py"),
-          Path("deploy/platform/verify_tasks.py"), Path("deploy/platform/verify_multi.py")]
+          Path("deploy/platform/verify_tasks.py"), Path("deploy/platform/verify_multi.py"), Path("deploy/platform/verify_manual.py")]
 files += [Path("deploy/platform") / name for name in (
     "benchmark_linux.py", "verify_continuity.py", "verify_hot.py", "verify_resilience.py",
 )]

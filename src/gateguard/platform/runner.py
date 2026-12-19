@@ -284,7 +284,7 @@ class Runner:
                 result.update(finished=True, allowed_actions=[])
             if phase == "failed":
                 failure = directory / "experiment/run/failure.json"
-                result["error"] = f"实验进程退出（{code}），请检查运行服务日志"
+                result["error"] = result["runtime"].get("message") if code == 0 else f"实验进程退出（{code}），请检查运行服务日志"
                 if failure.is_file():
                     result["error"] = json.loads(failure.read_text(encoding="utf-8"))["message"][:500]
             if self.guard_fault is not None:

@@ -175,9 +175,9 @@ export const useSession = defineStore('session', () => {
     try { await task() } catch { /* api reports failures */ }
     finally { busy.value = false }
   }
-  async function execute(run?:Run, action='start', reason='', reloadConfig?:boolean, selected?:string[], scenario?:{task:Task;dataset:string}) {
+  async function execute(run?:Run, action='start', reason='', reloadConfig?:boolean, selected?:string[], scenario?:{task:Task;dataset:string}, operations?:Record<string,string>) {
     const path = run ? 'runs/'+encodeURIComponent(run.id)+'/'+action : 'runs'
-    const data = run ? {selected,reload_config:reloadConfig,candidate_sha256:run.candidate_sha256, ...(reason ? {reason}:{})}
+    const data = run ? {selected,operations,reload_config:reloadConfig,candidate_sha256:run.candidate_sha256, ...(reason ? {reason}:{})}
       : scenario?{service:'power',...scenario}:{}
     const {run: updated} = await api<{run: Run}>(path, data)
     request++

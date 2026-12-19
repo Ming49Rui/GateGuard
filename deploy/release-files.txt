@@ -425,3 +425,6 @@ data/public/energy-replay.md
 
 deploy/platform/verify_multi.py
 tests/test_multi_approval.py
+
+deploy/platform/verify_manual.py
+tests/test_manual_authority.py
