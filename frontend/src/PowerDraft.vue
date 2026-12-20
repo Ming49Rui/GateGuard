@@ -54,6 +54,7 @@ async function send(){
     <p v-if="!run.advice">模型不可用时，可直接核对本地结果并填写人工依据。</p>
     <p v-else style="color:#caaeff">✦ AI · {{run.advice.model}} · 已校验 {{run.advice.items.length}} 条建议，建议授予 {{run.advice.proposed_ids?.length??0}} 项 · {{run.advice.elapsed_ms}} ms · 不自动授权</p>
     <p v-if="run.advice?.missing_required?.length" class="notice">模型遗漏 {{run.advice.missing_required.length}} 个必要项，已按标准保留，请核实。</p>
+    <RouterLink v-if="run.task && run.advice" class="link" :to="{path:'/evaluation',query:{id:run.id}}">对比本次 AI 评分 →</RouterLink>
   </template>
   <div class="table"><table>
     <thead><tr><th v-if="editable">核对</th><th>阶段与操作</th><th>访问证据与本地检查</th><th v-if="initial&&run.advice">✦ AI 建议</th><th v-else-if="!initial">运维申请</th><th>{{editable?'人工选择':'当前权限'}}</th></tr></thead>

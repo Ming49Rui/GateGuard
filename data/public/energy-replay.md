@@ -9,7 +9,7 @@ GateGuard 只在本地使用受控时间窗。两组数据都由采集程序接�
 
 ## 第二步：准备 Kelmarsh
 
-- 原始归属为 Cubico Sustainable Investments 的 [Kelmarsh 风电场数据](https://doi.org/10.5281/zenodo.16807551)，Charlie Plumley、Roberta Takeuchi，原发布许可 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+- 原始归属为 Cubico Sustainable Investments 的 [Kelmarsh 风电场数据的 DataCite 元数据](https://api.datacite.org/dois/10.5281/zenodo.16807551)（DOI `10.5281/zenodo.16807551`），Charlie Plumley、Roberta Takeuchi，原发布许可 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 - 使用 [scada-norm 公开衍生样例](https://github.com/neo-t-maredi/scada-norm/blob/main/samples/Turbine_Data_Kelmarsh_1_2020-01-01_-_2021-01-01_228.csv)，原样例头部标注 Greenbyte、Kelmarsh 1、UTC。源样例 SHA-256 为 `a1233006fb7ef500f72bb10845c1b1ee21d3e71ebabE2f0D0454945A8CA45714`。没有与完整年度档案逐行比对。
 - 截取 2020-01-01 从 00:00 到 14:50 UTC，10 分钟间隔，90 条。仅保留时间、风速（m/s）、功率（kW），标记设备代号。没有事件标签，不能当作故障工单。摘要只覆盖这 15 小时。
 

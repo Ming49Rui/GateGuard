@@ -359,6 +359,26 @@ def register_experiments(app, db_path, runner=None):
                 _save(conn,run)
             break
 
+    @app.get("/api/evaluations")
+    def evaluations():
+        from .evaluation import examples, report
+        with transaction() as (conn, user):
+            if "collector" not in user["services"]:
+                abort(403, "未分配采集服务")
+            reports = []
+            for row in conn.execute("SELECT payload FROM experiments WHERE mode=? ORDER BY rowid DESC", (mode,)):
+                run = json.loads(row["payload"])
+                own = run["owner_id"] == user["id"]
+                if run["phase"] in END:
+                    if not own and user["role"] != ADMIN:
+                        continue
+                elif not (own and run["phase"] == "awaiting_submit"):
+                    continue
+                entry = report(run)
+                if entry:
+                    reports.append(entry)
+            return {"reports": reports, "examples": examples()}
+
     @app.get("/api/runs")
     @app.get("/api/runs/<run_id>")
     def list_runs(run_id=None):

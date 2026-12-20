@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElDialog } from './elements'
 import { BookOpenCheck, LayoutDashboard, PanelLeft, ClipboardCheck, FlaskConical, History, Users, ScrollText, LogOut, RefreshCw, KeyRound, X, Radio } from 'lucide-vue-next'
 import Auth from './Auth.vue'
+import { ChartNoAxesCombined } from 'lucide-vue-next'
 import school from './images/shiep.png?inline'
 import { modeName, roleName, useSession } from './store'
 
@@ -17,6 +18,7 @@ const menu = computed(()=>[
   ...(store.admin ? [{path:'/review', name:'策略审批', icon:ClipboardCheck}] : []),
   {path:'/standards', name:'权限标准', icon:BookOpenCheck},
   {path:'/history', name:'实验记录', icon:History},
+  {path:'/evaluation', name:'AI 效果评估', icon:ChartNoAxesCombined},
   ...(store.admin && store.user?.username==='superrooter' && store.mode==='linux'
     ? [{path:'/drill', name:'故障演示', icon:Radio}] : []),
   ...(store.admin ? [{path:'/users',name:'用户管理',icon:Users},{path:'/audit',name:'操作审计',icon:ScrollText}] : []),

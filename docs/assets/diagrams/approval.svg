@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="222" viewBox="0 0 1120 222" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title>申请人不能审批自己的任务</title>
+<rect width="1120" height="222" rx="22" fill="#091a30"/>
+<text x="32" y="53" fill="#fff" font-size="30" font-weight="700">申请人不能审批自己的任务</text><text x="824" y="50" fill="#76d9ee" font-size="16" font-weight="600">GateGuard   /   双重审核</text>
+<rect x="32" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="32" y="104" width="4" height="60" rx="2" fill="#74b7ff"/><text x="51" y="124" fill="#74b7ff" font-size="23" font-weight="650">运维员初审</text><text x="51" y="160" fill="#e7f3ff" font-size="18" font-weight="500">核对证据，选择动作并说明例外</text><path d="M365 134h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="398" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="398" y="104" width="4" height="60" rx="2" fill="#55e1c1"/><text x="417" y="124" fill="#55e1c1" font-size="23" font-weight="650">管理员终审</text><text x="417" y="160" fill="#e7f3ff" font-size="18" font-weight="500">独立复核，可修改或驳回</text><path d="M731 134h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="764" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="764" y="104" width="4" height="60" rx="2" fill="#ffc477"/><text x="783" y="124" fill="#ffc477" font-size="23" font-weight="650">管理员发布</text><text x="783" y="160" fill="#e7f3ff" font-size="18" font-weight="500">核对批准的版本，进入执行队列</text>
+</svg>

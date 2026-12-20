@@ -97,7 +97,7 @@ modules = {
     "data": "__init__ common export normalize",
     "guard": "__init__ decision guard runtime",
     "policy": "__init__ engine",
-    "platform": "__init__ __main__ accounts app experiments runner resident fault_demo",
+    "platform": "__init__ __main__ accounts app experiments evaluation runner resident fault_demo",
     "collector": "__init__ collector",
     "cgroup": "__init__ freeze",
     "preflight": "__init__ probe",

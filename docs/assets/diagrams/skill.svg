@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="222" viewBox="0 0 1120 222" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title>从访问记录到可核对的建议</title>
+<rect width="1120" height="222" rx="22" fill="#091a30"/>
+<text x="32" y="53" fill="#fff" font-size="30" font-weight="700">从访问记录到可核对的建议</text><text x="824" y="50" fill="#76d9ee" font-size="16" font-weight="600">GateGuard   /   Skill V2</text>
+<rect x="32" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="32" y="104" width="4" height="60" rx="2" fill="#74b7ff"/><text x="51" y="124" fill="#74b7ff" font-size="23" font-weight="650">整理证据</text><text x="51" y="160" fill="#e7f3ff" font-size="18" font-weight="500">按服务、阶段、动作统计次数</text><path d="M365 134h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="398" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="398" y="104" width="4" height="60" rx="2" fill="#55e1c1"/><text x="417" y="124" fill="#55e1c1" font-size="23" font-weight="650">Skill V2 指导模型</text><text x="417" y="160" fill="#e7f3ff" font-size="18" font-weight="500">结合职责和配置条件判断必要性</text><path d="M731 134h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="764" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="764" y="104" width="4" height="60" rx="2" fill="#ffc477"/><text x="783" y="124" fill="#ffc477" font-size="23" font-weight="650">本地核对</text><text x="783" y="160" fill="#e7f3ff" font-size="18" font-weight="500">验证编号、次数和决定，提示遗漏</text>
+</svg>

@@ -19,6 +19,7 @@ const router = createRouter({
     {path:'/experiment/:id?', component: Experiment},
     {path:'/standards',component:()=>import('./Standards.vue')},
     {path:'/history', component: Runs},
+    {path:'/evaluation', component:()=>import('./Evaluation.vue')},
     {path:'/drill', component: () => import('./Drill.vue')},
     {path:'/review', component: Runs},
     {path:'/users', component: Admin},

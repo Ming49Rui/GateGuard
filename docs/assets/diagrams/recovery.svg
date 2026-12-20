@@ -1,32 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="398" viewBox="0 0 1200 398" role="img" aria-label="文件损坏走快照恢复，管理服务退出后清理任务并重新申请">
-<title>文件损坏走快照恢复，管理服务退出后清理任务并重新申请</title>
-<rect width="100%" height="100%" fill="#f5f9ff"/>
-<g font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
-<text x="36" y="55" font-size="32" fill="#102d4b" font-weight="700" text-anchor="start" >故障发生后，先检查什么？</text>
-<rect x="37" y="95" width="1126" height="124" rx="12" fill="#fff" stroke="#d8e5f0"/>
-<rect x="37" y="95" width="247" height="124" rx="12" fill="#164f9e" stroke="none"/>
-<text x="61" y="145" font-size="20" fill="#c2efff" font-weight="600" text-anchor="start" >单采集实验</text>
-<text x="61" y="184" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >文件损坏</text>
-<text x="315" y="146" font-size="23" fill="#185bcc" font-weight="700" text-anchor="start" >发现内容异常</text>
-<text x="315" y="183" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >停止采集，核对快照</text>
-<path d="M536 156L576 156m-8 -6 8 6 -8 6" fill="none" stroke="#185bcc" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
-<text x="601" y="146" font-size="23" fill="#185bcc" font-weight="700" text-anchor="start" >恢复并补回</text>
-<text x="601" y="183" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >回放已确认的记录</text>
-<path d="M822 156L862 156m-8 -6 8 6 -8 6" fill="none" stroke="#185bcc" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
-<text x="887" y="146" font-size="23" fill="#185bcc" font-weight="700" text-anchor="start" >重新验证</text>
-<text x="887" y="183" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >能采样，仍不能改配置</text>
-<rect x="37" y="240" width="1126" height="124" rx="12" fill="#fff" stroke="#d8e5f0"/>
-<rect x="37" y="240" width="247" height="124" rx="12" fill="#006c68" stroke="none"/>
-<text x="61" y="290" font-size="20" fill="#c2efff" font-weight="600" text-anchor="start" >三服务实验</text>
-<text x="61" y="329" font-size="25" fill="#fff" font-weight="700" text-anchor="start" >双进程退出</text>
-<text x="315" y="291" font-size="23" fill="#00786b" font-weight="700" text-anchor="start" >管理进程已退出</text>
-<text x="315" y="328" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >内核保留最后一份策略</text>
-<path d="M536 301L576 301m-8 -6 8 6 -8 6" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
-<text x="601" y="291" font-size="23" fill="#00786b" font-weight="700" text-anchor="start" >服务重新启动</text>
-<text x="601" y="328" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >清理旧进程和保护引用</text>
-<path d="M822 301L862 301m-8 -6 8 6 -8 6" fill="none" stroke="#00786b" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
-<text x="887" y="291" font-size="23" fill="#00786b" font-weight="700" text-anchor="start" >重新申请</text>
-<text x="887" y="328" font-size="20" fill="#415c75" font-weight="400" text-anchor="start" >新任务不能沿用旧审批</text>
-
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="361" viewBox="0 0 1120 361" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title>文件损坏与管理进程退出</title>
+<rect width="1120" height="361" rx="22" fill="#091a30"/>
+<text x="32" y="53" fill="#fff" font-size="30" font-weight="700">文件损坏与管理进程退出</text><text x="824" y="50" fill="#76d9ee" font-size="16" font-weight="600">GateGuard   /   故障演练</text>
+<rect x="32" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="32" y="104" width="4" height="60" rx="2" fill="#74b7ff"/><text x="51" y="124" fill="#74b7ff" font-size="23" font-weight="650">文件内容损坏</text><text x="51" y="160" fill="#e7f3ff" font-size="18" font-weight="500">暂停采集，检查完整性</text><path d="M365 134h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="398" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="398" y="104" width="4" height="60" rx="2" fill="#55e1c1"/><text x="417" y="124" fill="#55e1c1" font-size="23" font-weight="650">恢复数据</text><text x="417" y="160" fill="#e7f3ff" font-size="18" font-weight="500">选可信快照，补回已确认记录</text><path d="M731 134h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="764" y="84" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="764" y="104" width="4" height="60" rx="2" fill="#ffc477"/><text x="783" y="124" fill="#ffc477" font-size="23" font-weight="650">重新验证</text><text x="783" y="160" fill="#e7f3ff" font-size="18" font-weight="500">核对采样与配置保护</text>
+<rect x="32" y="223" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="32" y="243" width="4" height="60" rx="2" fill="#74b7ff"/><text x="51" y="263" fill="#74b7ff" font-size="23" font-weight="650">管理进程退出</text><text x="51" y="299" fill="#e7f3ff" font-size="18" font-weight="500">Guard、Runner 或两者退出</text><path d="M365 273h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="398" y="223" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="398" y="243" width="4" height="60" rx="2" fill="#55e1c1"/><text x="417" y="263" fill="#55e1c1" font-size="23" font-weight="650">保持保护</text><text x="417" y="299" fill="#e7f3ff" font-size="18" font-weight="500">检查正常读取和越权拒绝</text><path d="M731 273h23m-8 -7 8 7 -8 7" fill="none" stroke="#7399ba" stroke-width="3"/>
+<rect x="764" y="223" width="324" height="100" rx="12" fill="#102b49" stroke="#31516f"/><rect x="764" y="243" width="4" height="60" rx="2" fill="#ffc477"/><text x="783" y="263" fill="#ffc477" font-size="23" font-weight="650">服务恢复</text><text x="783" y="299" fill="#e7f3ff" font-size="18" font-weight="500">清理旧任务，新任务重新审批</text>
 </svg>

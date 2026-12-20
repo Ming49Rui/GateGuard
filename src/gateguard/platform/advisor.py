@@ -158,7 +158,12 @@ def call(config, data):
         items = json.loads(choice["message"]["content"])["items"]
         if skill == GENERATION:
             tokens = result.get("usage", {}).get("total_tokens")
-            return validated(items, data, config["key"]), tokens if type(tokens) is int else None
+            checked = validated(items, data, config["key"])
+            usage = tokens if type(tokens) is int else None
+            if data.get("task"):
+                from .evaluation import raw_summary
+                return checked, usage, raw_summary(items, data["requests"])
+            return checked, usage
         if not isinstance(items, list) or len(items) != len(data["requests"]):
             raise ValueError("count")
         for idx, item in enumerate(sorted(items, key=lambda x: x["id"]), 1):
@@ -255,12 +260,14 @@ def register(app, db_path, transaction, mode, save):
                 audit(db, user, "advisor.request", run_id or "test")
             start = time.monotonic()
             try:
-                items, tokens = call(cfg, data)
+                items, tokens, *summary = call(cfg, data)
             except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError,
                     TypeError, AttributeError, RecursionError):
                 abort(502, "模型不可用或回答格式异常，请检查配置或继续人工审核")
             result = dict(model=cfg["model"], ts=utc_now(), elapsed_ms=int((time.monotonic()-start)*1000),
                           tokens=tokens, items=items)
+            if summary:
+                result["raw_summary"] = summary[0]
             with transaction() as (db, actor):
                 if not run_id:
                     admin(actor)
