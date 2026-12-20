@@ -11,12 +11,28 @@ bash deploy/setup-linux.sh
 # 源码检出时用 Node.js 22.12+ 和 npm 构建。交付包已经附带构建结果，可跳过下一行。
 (cd frontend && npm ci && npm run build)
 read -rp 'Ubuntu 私网 IP ' ip
-sudo bash deploy/platform/install.sh --install --ip "$ip"
-sudo -u gateguard-web env PYTHONPATH=/opt/gateguard-platform/src PYTHONSAFEPATH=1 /opt/gateguard-platform/venv/bin/python -m gateguard.platform init-admin --state /var/lib/gateguard-web --username superrooter
+sudo bash deploy/platform/install.sh --install --ip "$ip" --demo-accounts
 sudo systemctl start gateguard-platform-runner gateguard-platform-web
 ```
 
-安装器只用于全新环境，遇到现有服务、账号或数据目录会退出。需要网络安装依赖，Python 平台安装阶段也可用 `--wheelhouse` 指向另备的可信 Linux 依赖目录。自行设置管理员密码，核验安装时输出的证书指纹后访问 `https://虚拟机私网IP:5443/`。
+安装器只用于全新环境，遇到现有服务、系统账号或数据目录会退出。需要网络安装依赖，Python 平台安装阶段也可用 `--wheelhouse` 指向另备的可信 Linux 依赖目录。核验安装时输出的证书指纹后访问 `https://虚拟机私网IP:5443/`。
+
+## 账号与迁移
+
+- **教学演示**　上面的安装命令会创建 [README 中的两个演示账号](../../README.md#教学演示账号)，均已启用并有 `collector` 权限。密码公开，只在隔离的教学虚拟机上使用。
+- **换一台实验机**　在新机器上按首次部署步骤安装即可使用相同的初始账号和密码。无需复制旧数据库。原机修改过的密码、实验记录和设置留在原机。
+- **已有账号**　继续使用原密码。安装器和教学账号初始化命令均不会重置已有账号。旧版若只有管理员，请在「用户管理」中创建 `rooter` 并授权 `collector`。
+- **旧安装尚无任何账号**　确认已更新到支持 `init-classroom` 的版本后，可在隔离实验机执行以下命令一次。只要平台已有任意用户，命令就会退出。
+
+```bash
+sudo -u gateguard-web env PYTHONPATH=/opt/gateguard-platform/src PYTHONSAFEPATH=1 /opt/gateguard-platform/venv/bin/python -m gateguard.platform init-classroom --state /var/lib/gateguard-web
+```
+
+**非演示部署**　安装时去掉 `--demo-accounts`，在启动服务前执行以下命令设置独立的管理员密码。登录后再创建运维员并授权 `collector`。
+
+```bash
+sudo -u gateguard-web env PYTHONPATH=/opt/gateguard-platform/src PYTHONSAFEPATH=1 /opt/gateguard-platform/venv/bin/python -m gateguard.platform init-admin --state /var/lib/gateguard-web --username superrooter
+```
 
 ## 已部署环境
 
@@ -25,7 +41,7 @@ sudo systemctl start gateguard-platform-runner gateguard-platform-web
 systemctl is-active gateguard-platform-runner gateguard-platform-web
 ```
 
-两行均为 active 后登录。管理员创建有 collector 权限的运维账号。两账号分别使用普通和无痕窗口。
+两行均为 active 后登录。两个账号分别使用普通和无痕窗口。
 
 1. 运维员在「实验控制台」选择数据集和任务，开始试跑。需要时手动调用 DeepSeek，核对权限并提交。外部调用可能产生费用。
 2. 管理员从「策略审批」选择申请，独立审核后单独发布。申请人不能自审。

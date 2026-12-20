@@ -4,12 +4,14 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 022
 usage() {
-  echo 'Usage: sudo bash deploy/platform/install.sh --install --ip PRIVATE_IPV4 [--port 5443] [--wheelhouse DIR] [--start]'
+  echo 'Usage: sudo bash deploy/platform/install.sh --install --ip PRIVATE_IPV4 [--port 5443] [--wheelhouse DIR] [--demo-accounts] [--start]'
+  echo 'Use --demo-accounts only on an isolated teaching VM. Both passwords are public.'
   echo 'Offline DIR must contain a pip wheel and Linux wheels for Flask, Flask-Sock, Gunicorn and dependencies.'
 }
 die() { echo "$*" >&2; exit 2; }
 install_requested=no
 start=no
+demo_accounts=no
 ip=
 port=5443
 wheels=
@@ -17,6 +19,7 @@ while (($#)); do
   case "$1" in
     --install) install_requested=yes ;;
     --start) start=yes ;;
+    --demo-accounts) demo_accounts=yes ;;
     --ip) (($# >= 2)) || die 'Missing --ip value'; ip="$2"; shift ;;
     --port) (($# >= 2)) || die 'Missing --port value'; port="$2"; shift ;;
     --wheelhouse) (($# >= 2)) && [[ -d "$2" ]] || die 'Missing wheelhouse'; wheels="$(realpath "$2")"; shift ;;
@@ -217,8 +220,13 @@ for component in runner web; do
   (set -o noclobber; cat "$unit" > "$units/$unit")
 done
 systemctl daemon-reload
-echo "Initialize the first administrator interactively (replace NAME):"
-echo "sudo -u $web env PYTHONPATH=$app/src PYTHONSAFEPATH=1 $vpy -m gateguard.platform init-admin --state $state --username NAME"
+if [[ "$demo_accounts" == yes ]]; then
+  echo 'Teaching VM only: enabling public demo passwords from README.md.'
+  as_web PYTHONPATH="$app/src" "$vpy" -B -m gateguard.platform init-classroom --state "$state"
+else
+  echo "Initialize the first administrator interactively (replace NAME):"
+  echo "sudo -u $web env PYTHONPATH=$app/src PYTHONSAFEPATH=1 $vpy -m gateguard.platform init-admin --state $state --username NAME"
+fi
 if [[ "$start" == yes ]]; then
   systemctl start gateguard-platform-web.service
 else

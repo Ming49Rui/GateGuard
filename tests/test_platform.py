@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import pytest
 
-from gateguard.platform.accounts import bootstrap_admin
+from gateguard.platform.accounts import bootstrap_admin, bootstrap_classroom
 from gateguard.platform.app import create_app
 
 
@@ -88,6 +88,42 @@ def start(c):
     r = c.post("/api/runs", json={})
     assert r.status_code == 201, r.json
     return "/api/runs/"+r.json["run"]["id"], {"candidate_sha256":r.json["run"]["candidate_sha256"]}
+
+
+def test_classroom_migration_and_review(tmp_path):
+    for state in (tmp_path/"original", tmp_path/"migrated"):
+        db = state/"platform.sqlite3"
+        assert bootstrap_classroom(db)
+        app = create_app(state)
+        op, admin = app.test_client(), app.test_client()
+        for client, name, role in (
+            (op, "rooter", "rooter"),
+            (admin, "superrooter", "superooter"),
+        ):
+            response = client.post("/api/login", json=dict(username=name, password=name))
+            assert response.status_code == 200
+            user = response.json["user"]
+            assert user["role"] == role and user["services"] == ["collector"]
+            client.environ_base["HTTP_X_CSRF_TOKEN"] = response.json["csrf"]
+        assert op.post("/api/password", json=dict(old_password="rooter", password="short")).status_code == 400
+        path, body = start(op)
+        assert op.post(path+"/submit", json=body).json["run"]["phase"] == "awaiting_review"
+        assert op.post(path+"/approve", json=body).status_code == 403
+        assert admin.post(path+"/approve", json=body).json["run"]["phase"] == "awaiting_publish"
+        assert admin.post(path+"/publish", json=body).json["run"]["phase"] == "completed"
+        assert admin.post("/api/password", json=dict(
+            old_password="superrooter", password=PASSWORD)).status_code == 200
+        assert not bootstrap_classroom(db)
+        assert admin.post("/api/login", json=dict(
+            username="superrooter", password="superrooter")).status_code == 401
+        login(create_app(state), "superrooter")
+
+
+def test_classroom_never_adds_accounts_to_existing_system(tmp_path):
+    app, admin, _ = setup(tmp_path)
+    assert not bootstrap_classroom(tmp_path/"platform.sqlite3")
+    assert {u["username"] for u in admin.get("/api/users").json["users"]} == {
+        "chief", "operator", "unassigned"}
 
 
 def test_separate_actors_and_history(tmp_path):

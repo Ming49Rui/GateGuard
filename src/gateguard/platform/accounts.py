@@ -137,6 +137,20 @@ def bootstrap_admin(db_path: Path, username: str, password: str) -> dict:
         return user
 
 
+def bootstrap_classroom(db_path: Path) -> bool:
+    """Seed public teaching credentials only for a new, isolated demo."""
+    _initialize(db_path)
+    with _write(db_path) as conn:
+        if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            return False
+        for name, role in (("superrooter", ADMIN), ("rooter", "rooter")):
+            # Only these fixed demo logins use their username as the initial password.
+            hashed = generate_password_hash(name)
+            user = _create(conn, name, hashed, role, "active", ["collector"])
+            audit(conn, user, "bootstrap", "初始化教学账号")
+        return True
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
