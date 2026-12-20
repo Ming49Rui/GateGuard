@@ -3,8 +3,8 @@
 <defs><linearGradient id="bg"><stop stop-color="#081a33"/><stop offset="1" stop-color="#13395a"/></linearGradient><pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M0 36V0H36" fill="none" stroke="#609fd3" stroke-opacity=".16"/></pattern></defs>
 <rect width="1120" height="212" fill="url(#bg)" rx="21"/><rect x="660" width="448" height="211" fill="url(#grid)"/>
 <text x="46" y="79" fill="white" font-weight="700" font-size="48">GateGuard <tspan fill="#60e4ce">· 电力智卫</tspan></text>
-<text x="48" y="129" fill="#daecff" font-size="27">基于大模型与 eBPF 的电力监测应用动态授权系统</text>
-<text x="49" y="176" fill="#8eb8df" font-size="17" letter-spacing="2">LINUX　 /　 eBPF LSM　 /　 cgroup v2　 /　 Btrfs</text>
+<text x="48" y="129" fill="#daecff" font-size="27">基于大模型与 eBPF 的操作系统访问控制实验平台</text>
+<text x="49" y="174" fill="#a4c9eb" font-size="19">以电力监测为场景，开展进程管理、动态授权与文件系统恢复实验</text>
 <path d="M728 105h47l17-29 25 60 14-31h48m126 0h22l12-19 17 37 12-18h32" fill="none" stroke="#51bfff" stroke-width="4"/>
 <path d="M942 26l66 24v48q0 49-66 87-66-38-66-87V50Z" stroke="#55dfcd" stroke-width="6" fill="#0a2843"/>
 <path d="M953 53l-45 60h30l-8 40 45-62h-30Z" fill="#60e4ce"/>

@@ -4,8 +4,7 @@
 全部记录为 **synthetic**（合成），不对应任何真实变电站、电缆或电表；`device_id` 只是
 命名，**不产生任何主机权限**，电压电流异常也不当作越权证据。
 
-正式字段与单位以 [08 接口与数据契约](../../docs/contracts/接口与数据契约.md) §3、
-[12 数据交接规范](../../docs/contracts/数据生成采集与交接规范.md) §3.1 为准。
+课堂使用第二组输入。字段、单位和缺失值处理见[双电表样本说明](pwr-n2-holdout-001/input-provenance.json)，回放方法见[数据处理与脱敏规范](../../docs/03_技术实现/数据处理与脱敏规范.md)。
 
 ## 三个输入包
 
@@ -93,6 +92,4 @@ python scripts/data/prepare_power.py verify            # 重建比对 + 字段/�
 
 ## 边界
 
-公开数据（UCI / pandapower）属于后续可选扩展，接入时必须在此登记真实 URL、许可、
-时区、单位公式与缺失量，并生成新的 `input_id`；**不能用合成数据冒充公开数据回放**，
-也不能把 public replay 说成当前真实设备。
+本目录仅包含合成读数。[居民用电](../public/README.md)和[变压器、风机](../public/energy-replay.md)使用公开历史数据回放，均未连接现场设备。
