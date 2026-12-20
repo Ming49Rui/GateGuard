@@ -157,7 +157,9 @@ GateGuard 把这些过程放在一套可重复运行的 Linux 实验中。学生
 
 ## 快速开始
 
-首次部署或换机时，按 [Ubuntu 安装说明](docs/04_部署与使用/Ubuntu登录版.md#首次部署)准备独立实验机。教学版安装命令已包含 `--demo-accounts`，会自动创建下方两个账号，无需注册或手动授权。已安装的环境执行以下命令启动服务并检查运行状态。
+**首次安装默认创建两个教学账号，服务启动后即可登录，无需注册或手动授权。** 请在隔离的 Ubuntu 实验机上按 [Ubuntu 安装说明](docs/04_部署与使用/Ubuntu登录版.md#首次部署)完成部署。需要自行设置密码时，请在安装时使用 `--no-demo-accounts`。
+
+已安装的环境执行以下命令启动服务并检查运行状态。
 
 ```bash
 sudo systemctl start gateguard-platform-runner gateguard-platform-web

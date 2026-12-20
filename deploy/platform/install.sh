@@ -4,14 +4,14 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 022
 usage() {
-  echo 'Usage: sudo bash deploy/platform/install.sh --install --ip PRIVATE_IPV4 [--port 5443] [--wheelhouse DIR] [--demo-accounts] [--start]'
-  echo 'Use --demo-accounts only on an isolated teaching VM. Both passwords are public.'
+  echo 'Usage: sudo bash deploy/platform/install.sh --install --ip PRIVATE_IPV4 [--port 5443] [--wheelhouse DIR] [--no-demo-accounts] [--start]'
+  echo 'Default: public teaching logins on an isolated lab VM. Use --no-demo-accounts for private credentials.'
   echo 'Offline DIR must contain a pip wheel and Linux wheels for Flask, Flask-Sock, Gunicorn and dependencies.'
 }
 die() { echo "$*" >&2; exit 2; }
 install_requested=no
 start=no
-demo_accounts=no
+demo_accounts=yes
 ip=
 port=5443
 wheels=
@@ -20,6 +20,7 @@ while (($#)); do
     --install) install_requested=yes ;;
     --start) start=yes ;;
     --demo-accounts) demo_accounts=yes ;;
+    --no-demo-accounts) demo_accounts=no ;;
     --ip) (($# >= 2)) || die 'Missing --ip value'; ip="$2"; shift ;;
     --port) (($# >= 2)) || die 'Missing --port value'; port="$2"; shift ;;
     --wheelhouse) (($# >= 2)) && [[ -d "$2" ]] || die 'Missing wheelhouse'; wheels="$(realpath "$2")"; shift ;;
@@ -29,6 +30,11 @@ while (($#)); do
   shift
 done
 [[ "$install_requested" == yes && -n "$ip" ]] || { usage; exit 2; }
+if [[ "$demo_accounts" == yes ]]; then
+  echo 'WARNING: This teaching installation uses public passwords. Use an isolated VM or pass --no-demo-accounts.' >&2
+elif [[ "$start" == yes ]]; then
+  die 'With --no-demo-accounts, omit --start and initialize the administrator before starting the service.'
+fi
 [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && ((port >= 1024 && port <= 65535)) || die 'Port must be 1024..65535'
 [[ "$EUID" == 0 && "$(uname -sm)" == "Linux x86_64" ]] || die 'Requires root on x86_64 Ubuntu'
 src="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -221,8 +227,8 @@ for component in runner web; do
 done
 systemctl daemon-reload
 if [[ "$demo_accounts" == yes ]]; then
-  echo 'Teaching VM only: enabling public demo passwords from README.md.'
   as_web PYTHONPATH="$app/src" "$vpy" -B -m gateguard.platform init-classroom --state "$state"
+  echo 'Teaching logins: rooter / rooter (operator), superrooter / superrooter (administrator).'
 else
   echo "Initialize the first administrator interactively (replace NAME):"
   echo "sudo -u $web env PYTHONPATH=$app/src PYTHONSAFEPATH=1 $vpy -m gateguard.platform init-admin --state $state --username NAME"

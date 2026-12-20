@@ -4,22 +4,22 @@
 
 ## 首次部署
 
-如需 ETT 或 Kelmarsh，在安装前按[导入说明](../../data/public/energy-replay.md)准备数据。首次体验可先使用仓库内的居民用电样本。
+**默认安装会创建两个密码公开的教学账号，并在安装结束时显示登录信息。** 以下步骤仅适用于隔离的教学实验机。如需自设密码，请先看[非演示部署说明](#账号与迁移)。如需 ETT 或 Kelmarsh，在安装前按[导入说明](../../data/public/energy-replay.md)准备数据。首次体验可先使用仓库内的居民用电样本。
 
 ```bash
 bash deploy/setup-linux.sh
 # 源码检出时用 Node.js 22.12+ 和 npm 构建。交付包已经附带构建结果，可跳过下一行。
 (cd frontend && npm ci && npm run build)
 read -rp 'Ubuntu 私网 IP ' ip
-sudo bash deploy/platform/install.sh --install --ip "$ip" --demo-accounts
-sudo systemctl start gateguard-platform-runner gateguard-platform-web
+sudo bash deploy/platform/install.sh --install --ip "$ip" --start
+systemctl is-active gateguard-platform-runner gateguard-platform-web
 ```
 
 安装器只用于全新环境，遇到现有服务、系统账号或数据目录会退出。需要网络安装依赖，Python 平台安装阶段也可用 `--wheelhouse` 指向另备的可信 Linux 依赖目录。核验安装时输出的证书指纹后访问 `https://虚拟机私网IP:5443/`。
 
 ## 账号与迁移
 
-- **教学演示**　上面的安装命令会创建 [README 中的两个演示账号](../../README.md#教学演示账号)，均已启用并有 `collector` 权限。密码公开，只在隔离的教学虚拟机上使用。
+- **教学演示**　安装器默认创建 [README 中的两个演示账号](../../README.md#教学演示账号)，均已启用并有 `collector` 权限。`--start` 只控制是否立即启动服务，不影响账号创建。旧命令中的 `--demo-accounts` 仍然可用。
 - **换一台实验机**　在新机器上按首次部署步骤安装即可使用相同的初始账号和密码。无需复制旧数据库。原机修改过的密码、实验记录和设置留在原机。
 - **已有账号**　继续使用原密码。安装器和教学账号初始化命令均不会重置已有账号。旧版若只有管理员，请在「用户管理」中创建 `rooter` 并授权 `collector`。
 - **旧安装尚无任何账号**　确认已更新到支持 `init-classroom` 的版本后，可在隔离实验机执行以下命令一次。只要平台已有任意用户，命令就会退出。
@@ -28,10 +28,12 @@ sudo systemctl start gateguard-platform-runner gateguard-platform-web
 sudo -u gateguard-web env PYTHONPATH=/opt/gateguard-platform/src PYTHONSAFEPATH=1 /opt/gateguard-platform/venv/bin/python -m gateguard.platform init-classroom --state /var/lib/gateguard-web
 ```
 
-**非演示部署**　安装时去掉 `--demo-accounts`，在启动服务前执行以下命令设置独立的管理员密码。登录后再创建运维员并授权 `collector`。
+**非演示部署**　用下面的命令替换首次部署中的安装和启动步骤，跳过公开账号，设置独立的管理员密码。登录后再创建运维员并授权 `collector`。
 
 ```bash
+sudo bash deploy/platform/install.sh --install --ip "$ip" --no-demo-accounts
 sudo -u gateguard-web env PYTHONPATH=/opt/gateguard-platform/src PYTHONSAFEPATH=1 /opt/gateguard-platform/venv/bin/python -m gateguard.platform init-admin --state /var/lib/gateguard-web --username superrooter
+sudo systemctl start gateguard-platform-runner gateguard-platform-web
 ```
 
 ## 已部署环境
