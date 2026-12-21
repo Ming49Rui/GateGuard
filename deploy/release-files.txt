@@ -213,12 +213,15 @@ docs/assets/diagrams/approval.svg
 docs/assets/diagrams/recovery.svg
 docs/assets/diagrams/skill.svg
 docs/assets/diagrams/three-services.svg
+docs/assets/screenshots/advisor-review.png
+docs/assets/screenshots/advisor-settings.png
 docs/assets/screenshots/approval.png
 docs/assets/screenshots/compare.png
 docs/assets/screenshots/diagnose.png
 docs/assets/screenshots/draft.png
 docs/assets/screenshots/drill.png
 docs/assets/screenshots/evaluation.png
+docs/assets/screenshots/login.png
 docs/assets/screenshots/overview.png
 docs/assets/screenshots/queue.png
 docs/assets/screenshots/tasks.png
