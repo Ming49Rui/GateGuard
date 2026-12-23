@@ -209,6 +209,8 @@ docs/assets/architecture/ai-boundary.svg
 docs/assets/architecture/permissions.svg
 docs/assets/benchmarks/round-time.svg
 docs/assets/branding/gateguard.svg
+docs/assets/branding/video-cover.jpg
+docs/assets/branding/video-player.svg
 docs/assets/diagrams/approval.svg
 docs/assets/diagrams/recovery.svg
 docs/assets/diagrams/skill.svg

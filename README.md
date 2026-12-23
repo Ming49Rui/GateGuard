@@ -14,7 +14,11 @@ GateGuard 是一个以电力监测为场景的 Linux 文件访问控制实验平
 
 [市场调研与需求](#市场调研与需求) · **[操作系统教学](#操作系统教学)** · [系统原理](#系统原理) · **[大模型辅助分析](#大模型辅助分析)** · [模型安全](#模型安全) · [实验数据集](#实验数据集) · [实测结果](#实测结果) · [快速开始](#快速开始) · [教学演示账号](#教学演示账号) · [文档导航](#文档导航)
 
-![GateGuard 登录界面](docs/assets/screenshots/login.png)
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1TiUDzhExL/"><strong>▶ 观看 GateGuard 项目介绍与完整功能演示（哔哩哔哩 · 18 分 57 秒）</strong></a>
+</p>
+
+[![点击播放 GateGuard 项目介绍与完整功能演示](docs/assets/branding/video-player.svg)](https://www.bilibili.com/video/BV1TiUDzhExL/)
 
 ## 市场调研与需求
 
