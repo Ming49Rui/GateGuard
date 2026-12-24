@@ -4,6 +4,23 @@
 
 GateGuard 是一个以电力监测为场景的 Linux 文件访问控制实验平台，用于验证**程序在不同阶段需要读写哪些文件，哪些权限可以在不影响业务的情况下收回**。
 
+[2026 年全国大学生计算机系统能力大赛 · 操作系统设计赛 · 华东区域赛 · 操作系统应用开发赛道](https://course.educg.net/pages/contest/contest.jsp?contestCID=0&contestID=fLzatL8sv4E&my=false) · [AI 辅助开发声明](docs/06_开源与数据来源/AI辅助开发声明.md)
+
+<table>
+  <tr>
+    <th>参赛学校</th><th>参赛队伍</th><th>队伍编号</th><th>赛题编号</th>
+  </tr>
+  <tr align="center">
+    <td>上海电力大学</td><td>大爱操作系统应用开发</td><td><code>T2026102569912983</code></td><td><code>3331747</code></td>
+  </tr>
+  <tr>
+    <th>队长</th><th>队员</th><th colspan="2">指导教师</th>
+  </tr>
+  <tr align="center">
+    <td>陈铭</td><td>郑成志、唐健宇</td><td colspan="2">刘辉、李玮玮</td>
+  </tr>
+</table>
+
 **操作系统教学｜让学生看懂 Linux 如何控制文件访问**
 
 在用电日报实验中，学生先观察采集、分析和报告三个进程如何通过文件传递数据，再调整权限，只允许报告程序读取分析摘要。学生可以从运行记录中看到，内核拦截了报告程序对原始明细的读取，日报却仍能正常生成。
@@ -81,7 +98,9 @@ GateGuard 把这些过程放在一套可重复运行的 Linux 实验中。学生
 4. **验证。** 提交方案，由另一位管理员审核并发布。在「实验记录」里找到报告进程，查看它完成了什么任务，哪次读取被拦截。
 5. **解释。** 结合报告生成结果和越权读取记录，说明报告程序从哪里拿到了生成日报所需的数据。
 
-![安全总览中的数据流、文件权限与实验进度](docs/assets/screenshots/overview.png)
+<p align="center">
+  <a href="docs/assets/screenshots/overview.png"><img src="docs/assets/screenshots/overview.png" width="560" alt="安全总览中的数据流、文件权限与实验进度，点击查看原图"></a>
+</p>
 
 ### 教学资源
 
@@ -171,11 +190,31 @@ GateGuard 把这些过程放在一套可重复运行的 Linux 实验中。学生
 
 ## 实测结果
 
+### 文件访问防护对日报生成的影响
+
+本队在同一台 Ubuntu 虚拟机上进行了 10 轮配对实验。每轮用相同的 96 条居民用电记录生成两次日报，一次启用防护，一次关闭防护，先后顺序逐轮交替。每次运行中，采集、分析、报告程序各尝试打开一个职责范围外的文件。
+
+<p align="center">
+  <a href="docs/assets/benchmarks/guard-access.svg"><img src="docs/assets/benchmarks/guard-access.svg" width="460" alt="图 1（a）本队实测，两组均成功生成 10 份日报，预设越权访问分别拦截 0 次和 30 次"></a>
+  <a href="docs/assets/benchmarks/guard-latency.svg"><img src="docs/assets/benchmarks/guard-latency.svg" width="460" alt="图 1（b）本队实测，10 轮业务处理耗时中位数分别为 50.37 和 62.71 毫秒"></a>
+  <br>
+  <strong>图 1　启用 GateGuard 文件访问防护前后的实验结果</strong><br>
+  数据来源　上海电力大学「大爱操作系统应用开发」队实测（2026 年 12 月 14 日）
+</p>
+
+两组各处理 960 条记录，均生成 10 份日报，文件内容完全一致。未启用防护时，30 次预设越权访问均能打开文件。启用防护后，**30 次全部被拦截**。每轮业务处理耗时的中位数从 50.37 毫秒增至 62.71 毫秒，增加了 12.34 毫秒。
+
+计时从首批采集到末批报告完成。防护组使用常驻 Guard，计时包含审计核对。两组均不计入启动、模型调用和人工审批时间，预热和断线测试不纳入统计。
+
+[逐轮原始记录](https://gitlab.eduxiji.net/T2026102569912983/project3331747-424295/-/blob/af4cf02a55d20b5572f223b414c341e1d64f7a5e/internal/06_实验原始记录/p0-20261214/optimized.json) · [测量脚本](deploy/platform/benchmark_linux.py) · [三个程序的权限规则](src/gateguard/platform/power_policy.py)
+
+### 大模型辅助分析减少了哪些多余权限？
+
 我们在 Ubuntu 虚拟机上用变压器和风机的历史数据，分别测试了数据采集、日报生成和异常复核。每组实验中，本地学习模块和 DeepSeek Flash 根据同一份试跑记录给出权限建议。
 
 | 验证的问题 | 六组实验结果 |
 | --- | --- |
-| AI 建议少授予多少权限？ | **本地方案建议授予 44 项，AI 建议授予 38 项，减少 13.6%**。两种方案都没有漏掉必要权限 |
+| AI 建议少授予多少权限？ | **本地方案建议授予 44 项，AI 建议授予 38 项，减少 13.6%**。省去的 6 项都是在采集期间重复读取固定配置的权限。两种方案都没有漏掉必要权限 |
 | 按同一标准评分，两种方案表现如何？ | 本地方案平均 **91.1 分**，AI 建议平均 **100 分**。这里仅比较建议质量，不计入终审加分 |
 | 正常任务能否完成，越权访问能否拦住？ | 六组任务全部完成，共回放 558 条样本。24 次预设的越权访问全部被拦截，丢失的审计记录为 0 条 |
 | 收回临时权限后还能读取数据吗？ | 两组异常复核结果一致。同一进程在授权前无法读取，授权后可以读取，收回权限后再次被拒绝 |
@@ -220,6 +259,7 @@ systemctl is-active gateguard-platform-runner gateguard-platform-web
 | 系统实现 | [架构与代码目录](docs/02_系统架构/系统技术架构.md) · [Vue 3 前端](frontend/src/) · [Flask 与 SQLite](src/gateguard/platform/) · [eBPF LSM 与 cgroup v2](src/gateguard/bpf/) |
 | 授权与审批 | [角色权限](docs/02_系统架构/用户分层与权限管理.md) · [Skill 设计](docs/03_技术实现/大模型与Skill设计.md) · [临时授权与权限回收](docs/03_技术实现/动态授权与权限回收.md) |
 | 复现实验 | [公开数据与依赖](docs/06_开源与数据来源/数据与依赖.md) · [ETT 和风电样本导入](data/public/energy-replay.md) · [测试代码](tests/) |
+| 项目开发 | [AI 辅助开发声明](docs/06_开源与数据来源/AI辅助开发声明.md) · [团队实现与技术来源](docs/06_开源与数据来源/项目自主实现与第三方技术说明.md) |
 
 接下来，我们计划支持更多类型的设备，增加独立的高风险测试样本，并验证系统能否长时间连续运行。
 

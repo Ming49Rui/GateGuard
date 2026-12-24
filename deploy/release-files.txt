@@ -216,6 +216,7 @@ docs/04_部署与使用/完整启动与演示流程.md
 docs/05_测试与性能/AI评分标准.md
 docs/05_测试与性能/DeepSeek真实对照实验.md
 docs/05_测试与性能/验收摘要.md
+docs/06_开源与数据来源/AI辅助开发声明.md
 docs/06_开源与数据来源/数据与依赖.md
 docs/06_开源与数据来源/项目自主实现与第三方技术说明.md
 docs/07_操作系统教学/学生实验指导书.md
@@ -224,6 +225,8 @@ docs/07_操作系统教学/教师参考与实验结果.md
 docs/assets/architecture/ai-boundary.svg
 docs/assets/architecture/gateguard-flow-detailed.png
 docs/assets/architecture/gateguard-flow.png
+docs/assets/benchmarks/guard-access.svg
+docs/assets/benchmarks/guard-latency.svg
 docs/assets/benchmarks/round-time.svg
 docs/assets/branding/gateguard.svg
 docs/assets/branding/video-cover.jpg

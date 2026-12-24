@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="318" viewBox="0 0 460 318" role="img" aria-labelledby="title description">
+<title id="title">图 1（a）日报生成与越权拦截</title>
+<desc id="description">上海电力大学「大爱操作系统应用开发」队实测，2026 年 12 月 14 日，Ubuntu 虚拟机，10 轮配对实验，每轮每组 96 条记录。两组各生成 10 份日报，预设越权访问分别拦截 0 次和 30 次。</desc>
+<metadata>internal/06_实验原始记录/p0-20261214/optimized.json | pair 1–10 | deploy/platform/benchmark_linux.py</metadata>
+<defs><pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="#f4f6f8"/><path d="M-1 1l2 -2M0 6l6 -6M5 7l2 -2" stroke="#606e7b" stroke-width="1.05"/></pattern></defs>
+<rect width="460" height="318" fill="#fff"/>
+<g font-family="Times New Roman, STIX Two Text, SimSun, Songti SC, Noto Serif CJK SC, serif">
+<rect x="108" y="15" width="26" height="13" fill="url(#hatch)" stroke="#404953" stroke-width="1"/>
+<text x="146" y="27.5" font-size="15.5" text-anchor="start" fill="#161b21" >未启用防护</text>
+<rect x="264" y="15" width="26" height="13" fill="#235789" stroke="#235789" stroke-width="1"/>
+<text x="302" y="27.5" font-size="15.5" text-anchor="start" fill="#161b21" >启用防护</text>
+<path d="M60 244L65 244" stroke="#161b21" stroke-width="1.1" />
+<text x="51" y="249.5" font-size="16.5" text-anchor="end" fill="#161b21" >0</text>
+<path d="M60 209.39L439 209.39" stroke="#ccd4dc" stroke-width="0.8" stroke-dasharray="3 3"/>
+<path d="M60 209.39L65 209.39" stroke="#161b21" stroke-width="1.1" />
+<text x="51" y="214.89" font-size="16.5" text-anchor="end" fill="#161b21" >20</text>
+<path d="M60 174.78L439 174.78" stroke="#ccd4dc" stroke-width="0.8" stroke-dasharray="3 3"/>
+<path d="M60 174.78L65 174.78" stroke="#161b21" stroke-width="1.1" />
+<text x="51" y="180.28" font-size="16.5" text-anchor="end" fill="#161b21" >40</text>
+<path d="M60 140.17L439 140.17" stroke="#ccd4dc" stroke-width="0.8" stroke-dasharray="3 3"/>
+<path d="M60 140.17L65 140.17" stroke="#161b21" stroke-width="1.1" />
+<text x="51" y="145.67" font-size="16.5" text-anchor="end" fill="#161b21" >60</text>
+<path d="M60 105.57L439 105.57" stroke="#ccd4dc" stroke-width="0.8" stroke-dasharray="3 3"/>
+<path d="M60 105.57L65 105.57" stroke="#161b21" stroke-width="1.1" />
+<text x="51" y="111.07" font-size="16.5" text-anchor="end" fill="#161b21" >80</text>
+<path d="M60 70.96L439 70.96" stroke="#ccd4dc" stroke-width="0.8" stroke-dasharray="3 3"/>
+<path d="M60 70.96L65 70.96" stroke="#161b21" stroke-width="1.1" />
+<text x="51" y="76.46" font-size="16.5" text-anchor="end" fill="#161b21" >100</text>
+<text x="0" y="0" font-size="16" text-anchor="middle" fill="#161b21" transform="translate(17 144.5) rotate(-90)">比例 (%)</text>
+<rect x="105" y="70.96" width="46" height="173.04" fill="url(#hatch)" stroke="#404953" stroke-width="1.1"/>
+<text x="128" y="62.96" font-size="15.8" text-anchor="middle" fill="#161b21" >10 / 10</text>
+<rect x="161" y="70.96" width="46" height="173.04" fill="#235789" stroke="#235789" stroke-width="1.1"/>
+<text x="184" y="62.96" font-size="15.8" text-anchor="middle" fill="#161b21" >10 / 10</text>
+<text x="156" y="270" font-size="16" text-anchor="middle" fill="#161b21" >日报生成成功率</text>
+<path d="M292 243L338 243" stroke="#404953" stroke-width="2" />
+<text x="315" y="236" font-size="15.8" text-anchor="middle" fill="#161b21" >0 / 30</text>
+<rect x="348" y="70.96" width="46" height="173.04" fill="#235789" stroke="#235789" stroke-width="1.1"/>
+<text x="371" y="62.96" font-size="15.8" text-anchor="middle" fill="#161b21" >30 / 30</text>
+<text x="343" y="270" font-size="16" text-anchor="middle" fill="#161b21" >预设越权拦截率</text>
+<rect x="60" y="45" width="379" height="199" fill="none" stroke="#161b21" stroke-width="1.12"/>
+<text x="230" y="307" font-size="17" text-anchor="middle" fill="#161b21" font-weight="600">(a)  日报生成与越权拦截结果</text>
+</g>
+</svg>
