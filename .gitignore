@@ -23,6 +23,8 @@ __pycache__/
 .vscode/
 
 # Local credentials/configuration
+deepseek.json
+deepseek.json.*
 .env
 .env.*
 !.env.example

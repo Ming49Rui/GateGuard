@@ -42,8 +42,10 @@ def inputs(root, draft):
     for name in manifest.read_text(encoding="utf8").splitlines():
         if not name or name.startswith("#"):
             continue
-        if name != "README.md" and name.split("/")[0] not in {"src","frontend","data","schemas","deploy","scripts",
-                                      "evidence","tests","examples","docs","pyproject.toml",".gitattributes"}:
+        if name not in {"README.md", "LICENSE", "LICENSE-DOCS.md", "THIRD_PARTY.md",
+                        "pyproject.toml", ".gitattributes"} and name.split("/")[0] not in {
+                "src", "frontend", "data", "schemas", "deploy", "scripts", "evidence",
+                "tests", "examples", "docs", "LICENSES"}:
             raise ValueError(name)
         files[f"{SOURCE}/{name}"] = checked(root, name)
     # Follow only compiled Vite chunks referenced by this build, including lazy routes.

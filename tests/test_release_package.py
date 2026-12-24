@@ -1,4 +1,5 @@
 """The release list is explicit and must not pull the rest of the workspace."""
+import json
 from pathlib import Path
 import runpy
 import zipfile
@@ -6,6 +7,26 @@ import zipfile
 import pytest
 
 release = runpy.run_path(str(Path(__file__).resolve().parents[1]/"deploy/package_release.py"))
+
+
+def test_release_includes_licenses_and_frontend_attributions():
+    root = release["ROOT"]
+    manifest = (root / "deploy/release-files.txt").read_text(encoding="utf8").splitlines()
+    required = {
+        "LICENSE", "LICENSE-DOCS.md", "THIRD_PARTY.md", "LICENSES/frontend-notices.txt",
+        "LICENSES/GPL-2.0.txt", "LICENSES/LGPL-2.1.txt", "LICENSES/BSD-2-Clause.txt",
+        "LICENSES/CC-BY-SA-4.0.txt", "docs/06_开源与数据来源/项目自主实现与第三方技术说明.md",
+    }
+    assert required.issubset(manifest)
+    for name in required:
+        assert release["checked"](root, name).stat().st_size > 0
+
+    notices = (root / "LICENSES/frontend-notices.txt").read_text(encoding="utf8").splitlines()
+    lock = json.loads((root / "frontend/package-lock.json").read_text(encoding="utf8"))
+    for path, package in lock["packages"].items():
+        if path and (not package.get("dev") or path == "node_modules/vite"):
+            name = package.get("name", path.rsplit("node_modules/", 1)[-1])
+            assert f"{name}@{package['version']} ({package['license']})" in notices
 
 
 def test_preview_contents_and_final_gate(tmp_path):
