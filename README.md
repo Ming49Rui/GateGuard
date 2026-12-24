@@ -91,7 +91,7 @@ GateGuard 把这些过程放在一套可重复运行的 Linux 实验中。学生
 
 运维员先在隔离环境中试跑程序，GateGuard 记录程序实际读写了哪些文件。运维员可以请 DeepSeek 根据程序的用途和访问记录，建议哪些权限可以取消。另一名管理员审核并发布规则后，Linux 内核就会根据程序所处的阶段，允许或拦截文件访问。
 
-![从试跑到内核执行的六个步骤](docs/assets/architecture/permissions.svg)
+[![GateGuard 系统流程图：从电力数据试跑、DeepSeek 辅助分析和人工审批到 Linux 内核执行与实验验证](docs/assets/architecture/gateguard-flow.png)](docs/assets/architecture/gateguard-flow.png)
 
 **谁来决定授予哪些权限？** 运维员（示例账号 `rooter`）逐项选择允许读取、允许写入或不授权。另一名管理员（示例账号 `superrooter`）独立复核，审核时看不到 AI 的建议。申请人不能审核自己的申请。审核通过后，管理员还要单独发布规则，规则才会生效。
 

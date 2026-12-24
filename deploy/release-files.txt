@@ -206,6 +206,7 @@ docs/07_操作系统教学/学生实验指导书.md
 docs/07_操作系统教学/教学设计与知识点.md
 docs/07_操作系统教学/教师参考与实验结果.md
 docs/assets/architecture/ai-boundary.svg
+docs/assets/architecture/gateguard-flow.png
 docs/assets/architecture/permissions.svg
 docs/assets/benchmarks/round-time.svg
 docs/assets/branding/gateguard.svg
