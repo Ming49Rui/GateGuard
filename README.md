@@ -93,6 +93,15 @@ GateGuard 把这些过程放在一套可重复运行的 Linux 实验中。学生
 
 [![GateGuard 系统流程图：从电力数据试跑、DeepSeek 辅助分析和人工审批到 Linux 内核执行与实验验证](docs/assets/architecture/gateguard-flow.png)](docs/assets/architecture/gateguard-flow.png)
 
+<details>
+<summary>展开查看完整运行流程与技术实现细节</summary>
+
+[![GateGuard 详细流程图，展示七个运行步骤、权限审批分支和内核检查过程](docs/assets/architecture/gateguard-flow-detailed.png)](docs/assets/architecture/gateguard-flow-detailed.png)
+
+</details>
+
+[系统技术架构](docs/02_系统架构/系统技术架构.md) · [详细运行流程](docs/02_系统架构/运行流程.md)
+
 **谁来决定授予哪些权限？** 运维员（示例账号 `rooter`）逐项选择允许读取、允许写入或不授权。另一名管理员（示例账号 `superrooter`）独立复核，审核时看不到 AI 的建议。申请人不能审核自己的申请。审核通过后，管理员还要单独发布规则，规则才会生效。
 
 <details>
